@@ -12,6 +12,7 @@
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::io::{self, Write};
+use zeroize::Zeroize;
 
 use crate::limits::{FRAME_HEADER_BYTES, MAX_FRAME_BYTES, MAX_PAYLOAD_BYTES};
 
@@ -89,8 +90,18 @@ impl BoundedWriter {
         self.exceeded
     }
 
-    fn into_inner(self) -> Vec<u8> {
-        self.bytes
+    fn into_inner(mut self) -> Vec<u8> {
+        // Move the completed buffer out without cloning. On every error path,
+        // Drop below wipes the partial serialized request/response before its
+        // allocation is released.
+        std::mem::take(&mut self.bytes)
+    }
+}
+
+impl Drop for BoundedWriter {
+    fn drop(&mut self) {
+        self.bytes.zeroize();
+        self.bytes.clear();
     }
 }
 
@@ -105,9 +116,23 @@ impl Write for BoundedWriter {
             ));
         }
 
-        self.bytes
-            .try_reserve(input.len())
-            .map_err(|_| io::Error::other("IPC output allocation failed"))?;
+        let required = self.bytes.len().saturating_add(input.len());
+        if required > self.bytes.capacity() {
+            // Vec::reserve may free an old allocation containing secret bytes.
+            // Allocate/copy/wipe explicitly so the previous allocation is
+            // cleared before its memory is released.
+            let doubled = self.bytes.capacity().saturating_mul(2).max(8);
+            let next_capacity = required.max(doubled).min(self.limit);
+            let additional = next_capacity.saturating_sub(self.bytes.len());
+            let mut replacement = Vec::new();
+            replacement
+                .try_reserve_exact(additional)
+                .map_err(|_| io::Error::other("IPC output allocation failed"))?;
+            replacement.extend_from_slice(&self.bytes);
+            self.bytes.zeroize();
+            self.bytes.clear();
+            self.bytes = replacement;
+        }
         self.bytes.extend_from_slice(input);
         Ok(input.len())
     }
@@ -157,6 +182,20 @@ mod tests {
         let data = "x".repeat(MAX_PAYLOAD_BYTES + 1);
         let error = encode_payload(&LargePayload { data: &data }).unwrap_err();
         assert_eq!(error, CodecError::PayloadTooLarge);
+    }
+
+    #[test]
+    fn bounded_writer_rejects_overflow_before_exceeding_limit() {
+        use std::io::Write;
+
+        let mut writer = super::BoundedWriter::new(4);
+        writer.write_all(b"pass").expect("fits configured limit");
+        assert_eq!(
+            writer.write(b"word").unwrap_err().kind(),
+            std::io::ErrorKind::WriteZero
+        );
+        assert!(writer.exceeded_limit());
+        // The writer's Drop implementation clears the partial serialized bytes.
     }
 
     #[test]

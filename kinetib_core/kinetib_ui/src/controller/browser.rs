@@ -31,6 +31,7 @@ pub(crate) fn attach_browser(window: &MainWindow) {
     let records: Records = Rc::new(RefCell::new(Vec::new()));
     let budget_records: BudgetRecords = Rc::new(RefCell::new(Vec::new()));
     let weak = window.as_weak();
+    super::emi::attach_emi_preview(window);
     let pending_feedback = attach_browser_feedback(window, backend.clone());
 
     window.on_login_requested({

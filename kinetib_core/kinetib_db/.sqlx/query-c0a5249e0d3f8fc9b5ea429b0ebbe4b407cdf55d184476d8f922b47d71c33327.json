@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (\n                 a.principal_minor\n                 - COALESCE((SELECT SUM(p.principal_paid_minor) FROM public.emi_payment_allocations p\n                             WHERE p.user_id = a.user_id AND p.account_id = a.id), 0)\n                 + COALESCE((SELECT SUM(r.principal_reversed_minor)\n                             FROM public.emi_payment_allocation_reversals r\n                             JOIN public.emi_payment_allocations p USING (allocation_id)\n                             WHERE p.user_id = a.user_id AND p.account_id = a.id), 0)\n               )::bigint AS \"outstanding_principal_minor!\"\n           FROM public.emi_accounts a WHERE a.user_id = $1 AND a.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "outstanding_principal_minor!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c0a5249e0d3f8fc9b5ea429b0ebbe4b407cdf55d184476d8f922b47d71c33327"
+}

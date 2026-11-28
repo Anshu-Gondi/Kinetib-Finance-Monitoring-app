@@ -5,10 +5,13 @@ use kinetib_ipc_protocol::{
     ErrorCode, IpcError, LoginResult, RecurringFrequency, RequestEnvelope, ResponseEnvelope,
     ResponsePayload, TransactionPage, TransactionRecord, IPC_PROTOCOL_VERSION, MAX_PAYLOAD_BYTES,
 };
+use uuid::Uuid;
 
 fn sample_record() -> TransactionRecord {
     TransactionRecord {
         id: 41,
+        sync_id: Some(Uuid::from_u128(41)),
+        revision: Some(3),
         name: "Groceries".to_owned(),
         price: 42.75,
         description: "Weekly food shopping".to_owned(),
@@ -142,11 +145,15 @@ fn budget_response_round_trips_with_integer_minor_units() {
         result: Ok(ResponsePayload::Budgets(BudgetPage {
             items: vec![BudgetRecord {
                 id: 9,
+                sync_id: Some(Uuid::from_u128(9)),
                 category: "Food".into(),
                 amount_minor_units: 800_000,
                 spent_minor_units: 642_500,
+                planned_commitment_minor_units: 0,
+                committed_minor_units: 642_500,
                 remaining_minor_units: 157_500,
                 utilization_percent_x100: 8_031,
+                committed_utilization_percent_x100: 8_031,
                 period_start_unix: 1_800_000_000,
                 period_end_unix: None,
                 is_active: true,

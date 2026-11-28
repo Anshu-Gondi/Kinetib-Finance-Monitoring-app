@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO public.cloud_sync_operation_results\n               (user_id, operation_id, request_fingerprint, outcome_json, created_at_unix)\n           VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Bytea",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3ce5ac4d4e2ad9853f00ba32c5b1d4c0021b57b8d50582712dd3470cced5646a"
+}

@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\" FROM emi_installments\n               WHERE user_id=?1 AND account_id=?2 AND sync_id=?3 AND is_active=1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "66d208f6d17e1daca502510c71b4564dee8806887388a10c8bdd73bc24bf950d"
+}

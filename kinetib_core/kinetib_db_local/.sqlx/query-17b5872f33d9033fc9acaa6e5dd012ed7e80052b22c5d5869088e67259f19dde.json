@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT schedule_revision AS \"schedule_revision!\", revision AS \"revision!\"\n           FROM emi_accounts WHERE user_id=?1 AND id=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "schedule_revision!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "revision!",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "17b5872f33d9033fc9acaa6e5dd012ed7e80052b22c5d5869088e67259f19dde"
+}

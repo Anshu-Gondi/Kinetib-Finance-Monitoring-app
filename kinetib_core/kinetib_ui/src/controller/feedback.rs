@@ -237,9 +237,7 @@ fn optional_trimmed(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-fn map_validation_error(
-    error: kinetib_ipc_protocol::FeedbackValidationError,
-) -> FeedbackFormError {
+fn map_validation_error(error: kinetib_ipc_protocol::FeedbackValidationError) -> FeedbackFormError {
     use kinetib_ipc_protocol::FeedbackValidationError as Validation;
     match error {
         Validation::EmptyMessage => FeedbackFormError::EmptyMessage,

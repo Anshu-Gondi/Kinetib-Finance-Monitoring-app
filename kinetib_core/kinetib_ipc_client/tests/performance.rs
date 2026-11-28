@@ -21,26 +21,34 @@ impl PayloadTransport for Loopback {
 
         let result = match request.command {
             Command::Login { .. } => Ok(ResponsePayload::Login(LoginResult {
-                session_token: "benchmark-session-token".to_owned(),
+                session_token: "a".repeat(64),
             })),
 
             Command::SignUp { storage_mode, .. }
             | Command::LoginWithStorage { storage_mode, .. } => {
                 Ok(ResponsePayload::Authenticated(AuthSession {
-                    session_token: "benchmark-session-token".to_owned(),
+                    session_token: "a".repeat(64),
                     storage_mode,
+                    device_id: (storage_mode == StorageMode::CloudSync)
+                        .then(kinetib_ipc_protocol::CloudDeviceId::new),
                     provider: IdentityProvider::EmailPassword,
-                    expires_at_unix_seconds: None,
+                    expires_at_unix_seconds: Some(2_000_000_000),
+                    refresh_token: (storage_mode == StorageMode::CloudSync).then(|| "b".repeat(64)),
+                    refresh_expires_at_unix_seconds: (storage_mode == StorageMode::CloudSync).then_some(2_100_000_000),
                 }))
             }
 
             Command::GoogleSignIn { storage_mode, .. }
             | Command::GoogleSignUp { storage_mode, .. } => {
                 Ok(ResponsePayload::Authenticated(AuthSession {
-                    session_token: "benchmark-session-token".to_owned(),
+                    session_token: "a".repeat(64),
                     storage_mode,
+                    device_id: (storage_mode == StorageMode::CloudSync)
+                        .then(kinetib_ipc_protocol::CloudDeviceId::new),
                     provider: IdentityProvider::Google,
-                    expires_at_unix_seconds: None,
+                    expires_at_unix_seconds: Some(2_000_000_000),
+                    refresh_token: (storage_mode == StorageMode::CloudSync).then(|| "b".repeat(64)),
+                    refresh_expires_at_unix_seconds: (storage_mode == StorageMode::CloudSync).then_some(2_100_000_000),
                 }))
             }
 
@@ -72,7 +80,26 @@ impl PayloadTransport for Loopback {
             | Command::CreateBudget { .. }
             | Command::UpdateBudget { .. }
             | Command::DeleteBudget { .. }
-            | Command::SubmitFeedback { .. } => Err(IpcError {
+            | Command::SubmitFeedback { .. }
+            // Phase 2 / IPC v5 operations are intentionally outside this
+            // in-process login/list benchmark. Reject them explicitly rather
+            // than pretending the loopback transport implements cloud sync.
+            | Command::GetFeedbackStatus { .. }
+            | Command::GetCloudStatus
+            | Command::RegisterCloudDevice { .. }
+            | Command::BeginSynchronization { .. }
+            | Command::PushSyncOperations { .. }
+            | Command::PullSyncChanges { .. }
+            | Command::AcknowledgeSyncCursor { .. }
+            | Command::GetSyncOperationResult { .. }
+            | Command::ResolveSyncConflict { .. }
+            | Command::SwitchToLocalOnly
+            // Phase 3 / IPC v6 authentication commands remain outside this
+            // benchmark's deliberately small command surface.
+            | Command::BeginGoogleAuthentication
+            | Command::LinkGoogleIdentity { .. }
+            | Command::RefreshSession { .. }
+            | Command::RevokeCloudDevice { .. } => Err(IpcError {
                 code: ErrorCode::InvalidRequest,
             }),
         };

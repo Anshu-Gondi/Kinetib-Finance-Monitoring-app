@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.effective_installment AS \"effective_installment!\",\n                  p.amount_minor AS \"amount_minor!\",\n                  COALESCE(SUM(r.principal_reversed_minor), 0)::bigint AS \"principal_reversed_minor!\"\n           FROM public.emi_principal_adjustments p\n           LEFT JOIN public.emi_payment_allocation_reversals r\n             ON r.user_id = p.user_id AND r.allocation_id = p.allocation_id\n           WHERE p.user_id = $1 AND p.account_id = $2 AND p.allocation_id = $3\n           GROUP BY p.effective_installment, p.amount_minor",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "effective_installment!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 1,
+        "name": "amount_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "principal_reversed_minor!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c8dba78d6197feaccf67eec1233c0ea3c0e7abff3a2039b59bbc107dd2bf2e6b"
+}

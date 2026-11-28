@@ -10,6 +10,6 @@ mod validation;
 pub use request::{FeedbackSubmissionRequest, ValidatedFeedback};
 pub use types::{
     DeviceClass, FeedbackCategory, FeedbackDiagnostics, FeedbackFeature, FeedbackPlatform,
-    FeedbackReceipt,
+    FeedbackReceipt, FeedbackStatus,
 };
 pub use validation::FeedbackValidationError;

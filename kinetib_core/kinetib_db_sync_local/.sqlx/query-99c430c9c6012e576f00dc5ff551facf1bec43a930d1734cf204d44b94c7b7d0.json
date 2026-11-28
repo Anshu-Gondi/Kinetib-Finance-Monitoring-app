@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT local_revision, cloud_revision, is_deleted, payload, updated_at_unix FROM cloud_sync_local_records WHERE cloud_user_id = ?1 AND device_id = ?2 AND record_kind = ?3 AND record_id = ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "local_revision",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "cloud_revision",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "is_deleted",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "payload",
+        "ordinal": 3,
+        "type_info": "Blob"
+      },
+      {
+        "name": "updated_at_unix",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "99c430c9c6012e576f00dc5ff551facf1bec43a930d1734cf204d44b94c7b7d0"
+}

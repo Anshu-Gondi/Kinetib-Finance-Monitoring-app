@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT due_epoch_day AS \"due_epoch_day!\"\n           FROM public.emi_installments\n           WHERE user_id = $1 AND account_id = $2 AND schedule_revision = $3\n             AND installment_number = $4 AND is_active = TRUE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "due_epoch_day!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c5bfb5ae9cbff8f63b97186add945ff073045d40afa6e6e84af0030975c5193a"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cloud_sync_local_records (cloud_user_id, device_id, record_kind, record_id, local_revision, cloud_revision, is_deleted, payload, updated_at_unix) VALUES (?1, ?2, ?3, ?4, 1, NULL, 0, ?5, ?6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "feb0959123162450a9f1dc1c891533d75a803b908a8e24cf414756557a3d1163"
+}

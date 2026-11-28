@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emi_payment_allocation_reversals\n           (reversal_id,user_id,allocation_id,amount_minor,principal_reversed_minor,interest_reversed_minor,fees_reversed_minor,\"reason\",created_at_unix)\n           SELECT ?1,?2,a.allocation_id,?4,?5,?6,?7,?8,?9\n           FROM emi_payment_allocations a WHERE a.user_id=?2 AND a.allocation_id=?3\n           RETURNING reversal_id AS \"reversal_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "reversal_id!",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3c2db6b3fdc5b5fe52d811b8c6e2a232eeb587df0a6d31ce2e6bbd8f3cdeeaa5"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cloud_sync_records (cloud_user_id, device_id, record_kind, record_id, revision, is_deleted, payload, source_cursor, updated_at_unix) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(cloud_user_id, device_id, record_kind, record_id) DO UPDATE SET revision = excluded.revision, is_deleted = excluded.is_deleted, payload = excluded.payload, source_cursor = excluded.source_cursor, updated_at_unix = excluded.updated_at_unix",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "65e4c44fd8796635d9199fe9f9ecf7a5365aa83339c4c112dd70b1aa036af34c"
+}

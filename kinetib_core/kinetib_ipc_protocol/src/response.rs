@@ -1,9 +1,12 @@
 //! Typed successful IPC response payloads.
 
 use crate::dto::{
-    AuthSession, BudgetPage, BudgetRecord, DeleteBudgetResult, DeleteTransactionResult,
-    LoginResult, LogoutResult, SessionStatus, TransactionPage, TransactionReceiptData,
-    TransactionRecord,
+    AuthSession, BudgetPage, BudgetRecord, CloudDeviceRevocationResult, CloudStatusResponse,
+    DeleteBudgetResult, DeleteTransactionResult, FeedbackStatusResponse, GoogleAuthChallenge,
+    LocalOnlyTransitionResponse, LoginResult, LogoutResult, RegisterCloudDeviceResponse,
+    SessionStatus, SyncChangePage, SyncConflictResolutionResponse, SyncCursorAcknowledgement,
+    SyncOperationStatusResponse, SyncOperationsResponse, SynchronizationReadyResponse,
+    TransactionPage, TransactionReceiptData, TransactionRecord,
 };
 use kinetib_feedback_domain::FeedbackReceipt;
 use serde::{Deserialize, Serialize};
@@ -16,10 +19,36 @@ pub enum ResponsePayload {
     Login(LoginResult),
     /// Successful response to SignUp, LoginWithStorage, or GoogleSignIn.
     Authenticated(AuthSession),
+    /// One-time nonce that must be included in the native Google authorization request.
+    GoogleAuthChallenge(GoogleAuthChallenge),
+    /// Result of an owner-authorized device revocation request.
+    CloudDeviceRevoked(CloudDeviceRevocationResult),
+    /// Confirms that a verified provider identity was linked to the current account.
+    GoogleIdentityLinked,
     /// Result of a CheckSession request.
     SessionStatus(SessionStatus),
     /// Receipt for an accepted authenticated feedback submission.
     FeedbackSubmitted(FeedbackReceipt),
+    /// Owner-scoped status of an existing feedback submission.
+    FeedbackStatus(FeedbackStatusResponse),
+    /// Current cloud device and synchronization checkpoint state.
+    CloudStatus(CloudStatusResponse),
+    /// Acknowledgement that the current installation is registered.
+    CloudDeviceRegistered(RegisterCloudDeviceResponse),
+    /// The server's current synchronization journal/checkpoint state.
+    SynchronizationReady(SynchronizationReadyResponse),
+    /// Per-operation outcomes for an idempotent push batch.
+    SyncOperationsProcessed(SyncOperationsResponse),
+    /// Ordered incremental cloud changes.
+    SyncChanges(SyncChangePage),
+    /// Server acknowledgement of a locally committed cursor.
+    SyncCursorAcknowledged(SyncCursorAcknowledgement),
+    /// Result lookup for an uncertain operation.
+    SyncOperationStatus(SyncOperationStatusResponse),
+    /// Explicit acknowledgement of a conflict resolution decision.
+    SyncConflictResolved(SyncConflictResolutionResponse),
+    /// A successful LocalOnly switch; cloud account/data are preserved.
+    LocalOnlyTransitioned(LocalOnlyTransitionResponse),
     /// Server acknowledged logout; `revoked=false` means already expired/revoked.
     LoggedOut(LogoutResult),
     Transactions(TransactionPage),
@@ -43,7 +72,24 @@ impl fmt::Debug for ResponsePayload {
                 .field("storage_mode", &session.storage_mode)
                 .field("provider", &session.provider)
                 .field("expires_at_unix_seconds", &session.expires_at_unix_seconds)
+                .field(
+                    "refresh_token",
+                    &session.refresh_token.as_ref().map(|_| "[REDACTED]"),
+                )
+                .field(
+                    "refresh_expires_at_unix_seconds",
+                    &session.refresh_expires_at_unix_seconds,
+                )
                 .finish(),
+            Self::GoogleAuthChallenge(challenge) => formatter
+                .debug_tuple("GoogleAuthChallenge")
+                .field(challenge)
+                .finish(),
+            Self::CloudDeviceRevoked(result) => formatter
+                .debug_tuple("CloudDeviceRevoked")
+                .field(result)
+                .finish(),
+            Self::GoogleIdentityLinked => formatter.write_str("GoogleIdentityLinked"),
             Self::SessionStatus(status) => formatter
                 .debug_tuple("SessionStatus")
                 .field(status)
@@ -52,6 +98,51 @@ impl fmt::Debug for ResponsePayload {
                 .debug_struct("FeedbackSubmitted")
                 .field("submission_id", &receipt.submission_id)
                 .field("duplicate", &receipt.duplicate)
+                .finish(),
+            Self::FeedbackStatus(status) => formatter
+                .debug_struct("FeedbackStatus")
+                .field("submission_id", &status.submission_id)
+                .field("status", &status.status)
+                .finish(),
+            Self::CloudStatus(status) => {
+                formatter.debug_tuple("CloudStatus").field(status).finish()
+            }
+            Self::CloudDeviceRegistered(device) => formatter
+                .debug_struct("CloudDeviceRegistered")
+                .field("device_id", &device.device_id)
+                .field("registered_at_unix", &device.registered_at_unix)
+                .finish(),
+            Self::SynchronizationReady(status) => formatter
+                .debug_tuple("SynchronizationReady")
+                .field(status)
+                .finish(),
+            Self::SyncOperationsProcessed(results) => formatter
+                .debug_struct("SyncOperationsProcessed")
+                .field("result_count", &results.results.len())
+                .finish(),
+            Self::SyncChanges(page) => formatter
+                .debug_struct("SyncChanges")
+                .field("after_cursor", &page.after_cursor)
+                .field("next_cursor", &page.next_cursor)
+                .field("has_more", &page.has_more)
+                .field("change_count", &page.changes.len())
+                .finish(),
+            Self::SyncCursorAcknowledged(result) => formatter
+                .debug_tuple("SyncCursorAcknowledged")
+                .field(result)
+                .finish(),
+            Self::SyncOperationStatus(result) => formatter
+                .debug_struct("SyncOperationStatus")
+                .field("found", &result.result.is_some())
+                .finish(),
+            Self::SyncConflictResolved(result) => formatter
+                .debug_struct("SyncConflictResolved")
+                .field("conflict_id", &result.conflict_id)
+                .field("replacement_applied", &result.replacement_result.is_some())
+                .finish(),
+            Self::LocalOnlyTransitioned(result) => formatter
+                .debug_tuple("LocalOnlyTransitioned")
+                .field(result)
                 .finish(),
             Self::LoggedOut(result) => formatter.debug_tuple("LoggedOut").field(result).finish(),
             Self::Transactions(page) => formatter
@@ -119,6 +210,8 @@ mod tests {
             has_more: false,
             items: vec![TransactionRecord {
                 id: 7,
+                sync_id: None,
+                revision: None,
                 name: "private-merchant-name".into(),
                 price: 123.45,
                 description: "private-transaction-description".into(),
@@ -162,6 +255,24 @@ mod tests {
             deleted: true,
         });
         let bytes = serde_json::to_vec(&payload).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<ResponsePayload>(&bytes).unwrap(),
+            payload
+        );
+    }
+
+    #[test]
+    fn feedback_status_response_round_trips_with_database_status_name() {
+        use crate::dto::FeedbackStatusResponse;
+        use kinetib_feedback_domain::FeedbackStatus;
+        use uuid::Uuid;
+
+        let payload = ResponsePayload::FeedbackStatus(FeedbackStatusResponse {
+            submission_id: Uuid::new_v4(),
+            status: FeedbackStatus::InProgress,
+        });
+        let bytes = serde_json::to_vec(&payload).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("in_progress"));
         assert_eq!(
             serde_json::from_slice::<ResponsePayload>(&bytes).unwrap(),
             payload

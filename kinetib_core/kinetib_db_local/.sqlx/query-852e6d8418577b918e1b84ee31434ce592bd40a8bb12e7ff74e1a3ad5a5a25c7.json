@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT effective_installment AS \"effective_installment!\",\n                  annual_rate_bps AS \"annual_rate_bps!\"\n           FROM emi_rate_resets WHERE user_id=?1 AND account_id=?2\n           ORDER BY effective_installment ASC",
+  "describe": {
+    "columns": [
+      {
+        "name": "effective_installment!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "annual_rate_bps!",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "852e6d8418577b918e1b84ee31434ce592bd40a8bb12e7ff74e1a3ad5a5a25c7"
+}

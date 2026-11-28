@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO public.emi_schedule_revisions (\n              revision_id,user_id,account_id,schedule_revision,request_id,change_kind,\n              effective_installment,principal_basis_minor,tenure_months,first_due_epoch_day,recorded_at_unix\n           ) VALUES (gen_random_uuid(),$1,$2,1,$3,'initial',1,$4,$5,$6,$7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Int8",
+        "Int2",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "547cbfc72f1fcacf7434d06fcce1074016296ee7ae190f54c894d0b772439a13"
+}

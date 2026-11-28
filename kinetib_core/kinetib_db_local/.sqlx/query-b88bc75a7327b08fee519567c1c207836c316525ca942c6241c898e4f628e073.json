@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(SUM(net_principal_minor),0) AS \"captured_principal_minor!: i64\"\n           FROM emi_schedule_recast_basis_allocations\n          WHERE user_id=?1 AND account_id=?2 AND schedule_revision=?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "captured_principal_minor!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b88bc75a7327b08fee519567c1c207836c316525ca942c6241c898e4f628e073"
+}

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", revision AS \"revision!\", schedule_revision AS \"schedule_revision!\",\n                  principal_minor AS \"principal_minor!\", annual_rate_bps AS \"annual_rate_bps!\",\n                  monthly_fee_minor AS \"monthly_fee_minor!\", tenure_months AS \"tenure_months!\",\n                  is_active AS \"is_active!: bool\"\n           FROM emi_accounts WHERE user_id=?1 AND sync_id=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "revision!",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "schedule_revision!",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "principal_minor!",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "annual_rate_bps!",
+        "ordinal": 4,
+        "type_info": "Integer"
+      },
+      {
+        "name": "monthly_fee_minor!",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "tenure_months!",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "is_active!: bool",
+        "ordinal": 7,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "edd375ea44201d74abadbe178e70fb4d60b985b3aea16085ce99faf43a55da82"
+}

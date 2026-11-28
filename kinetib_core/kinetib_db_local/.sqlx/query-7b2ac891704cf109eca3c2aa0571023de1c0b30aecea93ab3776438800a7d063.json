@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM emi_rate_resets WHERE user_id=?1 AND account_id=?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7b2ac891704cf109eca3c2aa0571023de1c0b30aecea93ab3776438800a7d063"
+}

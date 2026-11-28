@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE cloud_sync_state SET last_acknowledged_cursor = ?3, updated_at_unix = MAX(updated_at_unix, ?4) WHERE cloud_user_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "90c123732a30a4790db0628bee3c39734622e85c5c40d393871dd62c4342ad2d"
+}

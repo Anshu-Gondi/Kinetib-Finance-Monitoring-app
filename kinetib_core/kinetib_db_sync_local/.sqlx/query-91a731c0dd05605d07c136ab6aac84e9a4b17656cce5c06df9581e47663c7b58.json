@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT revision FROM cloud_sync_records WHERE cloud_user_id = ?1 AND device_id = ?2 AND record_kind = ?3 AND record_id = ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "revision",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "91a731c0dd05605d07c136ab6aac84e9a4b17656cce5c06df9581e47663c7b58"
+}

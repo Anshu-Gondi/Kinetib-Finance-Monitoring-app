@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT currency_code AS \"currency_code!\", minor_unit_exponent AS \"minor_unit_exponent!\",\n                  source_amount_minor AS \"source_amount_minor!\"\n           FROM public.emi_payment_sources WHERE user_id=$1 AND transaction_sync_id=$2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "currency_code!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "minor_unit_exponent!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 2,
+        "name": "source_amount_minor!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a22cbc63f5dbb29b59621a8e5bad4efe29b44961e9f5bab3243781c5d506cf8b"
+}

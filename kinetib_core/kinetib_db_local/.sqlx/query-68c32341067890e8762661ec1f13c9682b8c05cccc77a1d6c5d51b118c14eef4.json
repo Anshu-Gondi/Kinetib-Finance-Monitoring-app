@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.id AS \"id!\",i.sync_id AS \"sync_id!\",i.revision AS \"revision!\",\n                  i.schedule_revision AS \"schedule_revision!\",i.installment_number AS \"installment_number!\",\n                  i.due_epoch_day AS \"due_epoch_day!\",i.annual_rate_bps AS \"annual_rate_bps!\",\n                  i.principal_due_minor AS \"principal_due_minor!\",i.interest_due_minor AS \"interest_due_minor!\",\n                  i.fees_due_minor AS \"fees_due_minor!\",i.total_due_minor AS \"total_due_minor!\",\n                  i.remaining_principal_minor AS \"remaining_principal_minor!\",\n                  (COALESCE((SELECT SUM(a.amount_minor) FROM emi_payment_allocations a\n                    WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)\n                   - COALESCE((SELECT SUM(r.amount_minor) FROM emi_payment_allocation_reversals r\n                    JOIN emi_payment_allocations a USING(allocation_id)\n                    WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)) AS \"paid_minor!: i64\",\n                  (COALESCE((SELECT SUM(a.principal_paid_minor) FROM emi_payment_allocations a WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)\n                   - COALESCE((SELECT SUM(r.principal_reversed_minor) FROM emi_payment_allocation_reversals r JOIN emi_payment_allocations a USING(allocation_id) WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)) AS \"principal_paid_minor!: i64\",\n                  (COALESCE((SELECT SUM(a.interest_paid_minor) FROM emi_payment_allocations a WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)\n                   - COALESCE((SELECT SUM(r.interest_reversed_minor) FROM emi_payment_allocation_reversals r JOIN emi_payment_allocations a USING(allocation_id) WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)) AS \"interest_paid_minor!: i64\",\n                  (COALESCE((SELECT SUM(a.fees_paid_minor) FROM emi_payment_allocations a WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)\n                   - COALESCE((SELECT SUM(r.fees_reversed_minor) FROM emi_payment_allocation_reversals r JOIN emi_payment_allocations a USING(allocation_id) WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)) AS \"fees_paid_minor!: i64\",\n                  MAX(i.total_due_minor - (\n                    COALESCE((SELECT SUM(a.amount_minor) FROM emi_payment_allocations a\n                      WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)\n                    - COALESCE((SELECT SUM(r.amount_minor) FROM emi_payment_allocation_reversals r\n                      JOIN emi_payment_allocations a USING(allocation_id)\n                      WHERE a.user_id=i.user_id AND a.installment_id=i.id),0)\n                  ),0) AS \"outstanding_minor!: i64\",\n                  (i.is_active != 0) AS \"is_active!: bool\"\n           FROM emi_installments i JOIN emi_accounts a ON a.id=i.account_id AND a.user_id=i.user_id\n           WHERE i.user_id=?1 AND a.sync_id=?2 AND i.is_active=1 AND i.installment_number>?3\n           ORDER BY i.installment_number LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "sync_id!",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "revision!",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "schedule_revision!",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "installment_number!",
+        "ordinal": 4,
+        "type_info": "Integer"
+      },
+      {
+        "name": "due_epoch_day!",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "annual_rate_bps!",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "principal_due_minor!",
+        "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "interest_due_minor!",
+        "ordinal": 8,
+        "type_info": "Integer"
+      },
+      {
+        "name": "fees_due_minor!",
+        "ordinal": 9,
+        "type_info": "Integer"
+      },
+      {
+        "name": "total_due_minor!",
+        "ordinal": 10,
+        "type_info": "Integer"
+      },
+      {
+        "name": "remaining_principal_minor!",
+        "ordinal": 11,
+        "type_info": "Integer"
+      },
+      {
+        "name": "paid_minor!: i64",
+        "ordinal": 12,
+        "type_info": "Null"
+      },
+      {
+        "name": "principal_paid_minor!: i64",
+        "ordinal": 13,
+        "type_info": "Null"
+      },
+      {
+        "name": "interest_paid_minor!: i64",
+        "ordinal": 14,
+        "type_info": "Null"
+      },
+      {
+        "name": "fees_paid_minor!: i64",
+        "ordinal": 15,
+        "type_info": "Null"
+      },
+      {
+        "name": "outstanding_minor!: i64",
+        "ordinal": 16,
+        "type_info": "Null"
+      },
+      {
+        "name": "is_active!: bool",
+        "ordinal": 17,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "68c32341067890e8762661ec1f13c9682b8c05cccc77a1d6c5d51b118c14eef4"
+}

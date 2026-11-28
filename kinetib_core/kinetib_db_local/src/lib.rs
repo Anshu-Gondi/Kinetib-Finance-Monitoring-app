@@ -8,8 +8,10 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::SqlitePool;
 use std::path::Path;
 use thiserror::Error;
+use uuid::Uuid;
 
 pub mod budgets;
+pub mod emi;
 pub mod transactions;
 
 #[derive(Debug, Error)]
@@ -27,12 +29,14 @@ pub enum LocalDbError {
 #[derive(Debug, Clone)]
 pub struct LocalUser {
     pub id: i64,
+    pub display_name: String,
     pub password_hash: String,
 }
 
 #[derive(Clone)]
 pub struct LocalDbContext {
     pub(crate) pool: SqlitePool,
+    installation_device_id: Uuid,
 }
 
 impl LocalDbContext {
@@ -88,7 +92,43 @@ impl LocalDbContext {
             .await
             .map_err(|error| LocalDbError::Migration(error.to_string()))?;
 
-        Ok(Self { pool })
+        let generated_device_id = Uuid::new_v4().to_string();
+        let created_at_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| LocalDbError::InvalidPath)?
+            .as_secs();
+        let created_at_unix =
+            i64::try_from(created_at_unix).map_err(|_| LocalDbError::InvalidPath)?;
+        sqlx::query!(
+            "INSERT INTO local_installation_identity (singleton_id, device_id, created_at_unix) VALUES (1, ?1, ?2) ON CONFLICT(singleton_id) DO NOTHING",
+            generated_device_id,
+            created_at_unix
+        )
+        .execute(&pool)
+        .await
+        .map_err(LocalDbError::Database)?;
+        let identity = sqlx::query!(
+            "SELECT device_id FROM local_installation_identity WHERE singleton_id = 1"
+        )
+        .fetch_one(&pool)
+        .await
+        .map_err(LocalDbError::Database)?;
+        let installation_device_id =
+            Uuid::parse_str(&identity.device_id).map_err(|_| LocalDbError::InvalidPath)?;
+        if installation_device_id.is_nil() {
+            return Err(LocalDbError::InvalidPath);
+        }
+
+        Ok(Self {
+            pool,
+            installation_device_id,
+        })
+    }
+
+    /// Stable installation identifier. It is generated once and persisted in
+    /// this SQLite profile; a new application process reuses the same UUID.
+    pub fn installation_device_id(&self) -> Uuid {
+        self.installation_device_id
     }
 
     /// Inserts a new local account. Uniqueness is enforced by SQLite, not by a
@@ -111,9 +151,29 @@ impl LocalDbContext {
         Ok(row.id)
     }
 
+    pub async fn create_user_with_name(
+        &self,
+        display_name: &str,
+        email: &str,
+        password_hash: &str,
+        created_at_unix: i64,
+    ) -> Result<i64, LocalDbError> {
+        let row = sqlx::query!(
+            "INSERT INTO local_users (display_name, email, password_hash, created_at_unix) VALUES (?1, ?2, ?3, ?4) RETURNING id AS \"id!\"",
+            display_name,
+            email,
+            password_hash,
+            created_at_unix
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(LocalDbError::Database)?;
+        Ok(row.id)
+    }
+
     pub async fn find_user(&self, email: &str) -> Result<Option<LocalUser>, LocalDbError> {
         let row = sqlx::query!(
-            "SELECT id AS \"id!\", password_hash FROM local_users WHERE email = ?1",
+            "SELECT id AS \"id!\", display_name, password_hash FROM local_users WHERE email = ?1",
             email
         )
         .fetch_optional(&self.pool)
@@ -122,6 +182,7 @@ impl LocalDbContext {
 
         Ok(row.map(|row| LocalUser {
             id: row.id,
+            display_name: row.display_name,
             password_hash: row.password_hash,
         }))
     }

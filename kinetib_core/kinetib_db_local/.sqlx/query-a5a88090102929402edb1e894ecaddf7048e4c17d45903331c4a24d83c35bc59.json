@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO local_installation_identity (singleton_id, device_id, created_at_unix) VALUES (1, ?1, ?2) ON CONFLICT(singleton_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a5a88090102929402edb1e894ecaddf7048e4c17d45903331c4a24d83c35bc59"
+}

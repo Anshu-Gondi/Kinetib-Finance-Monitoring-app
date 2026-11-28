@@ -52,10 +52,15 @@ fn auth_response(id: u64, mode: StorageMode, provider: IdentityProvider) -> Vec<
     response(
         id,
         Ok(ResponsePayload::Authenticated(AuthSession {
-            session_token: "opaque-session-token".into(),
+            session_token: "a".repeat(64),
             storage_mode: mode,
+            device_id: (mode == StorageMode::CloudSync)
+                .then(kinetib_ipc_protocol::CloudDeviceId::new),
             provider,
             expires_at_unix_seconds: Some(2_000_000_000),
+            refresh_token: (mode == StorageMode::CloudSync).then(|| "b".repeat(64)),
+            refresh_expires_at_unix_seconds: (mode == StorageMode::CloudSync)
+                .then_some(2_100_000_000),
         })),
     )
 }
@@ -107,7 +112,11 @@ async fn google_signin_keeps_explicit_cloud_sync_choice() {
     let mut client = IpcClient::new(transport, ClientConfig::default());
 
     client
-        .sign_in_with_google("header.payload.signature", StorageMode::CloudSync)
+        .sign_in_with_google(
+            "header.payload.signature",
+            &"a".repeat(64),
+            StorageMode::CloudSync,
+        )
         .await
         .expect("Google sign-in response");
     assert_eq!(
@@ -127,21 +136,25 @@ async fn google_signin_keeps_explicit_cloud_sync_choice() {
 }
 
 #[tokio::test]
-async fn google_signup_sends_explicit_local_only_scope() {
+async fn google_signup_requires_and_sends_explicit_cloud_sync_scope() {
     let (transport, sent) = MockTransport::new(vec![auth_response(
         1,
-        StorageMode::LocalOnly,
+        StorageMode::CloudSync,
         IdentityProvider::Google,
     )]);
     let mut client = IpcClient::new(transport, ClientConfig::default());
 
     client
-        .sign_up_with_google("header.payload.signature", StorageMode::LocalOnly)
+        .sign_up_with_google(
+            "header.payload.signature",
+            &"b".repeat(64),
+            StorageMode::CloudSync,
+        )
         .await
         .expect("Google signup response");
     assert_eq!(
         client.session_metadata().expect("metadata").storage_mode,
-        StorageMode::LocalOnly
+        StorageMode::CloudSync
     );
 
     let captured = sent.lock().expect("requests");
@@ -149,10 +162,69 @@ async fn google_signup_sends_explicit_local_only_scope() {
     assert!(matches!(
         request.command,
         Command::GoogleSignUp {
-            storage_mode: StorageMode::LocalOnly,
+            storage_mode: StorageMode::CloudSync,
             ..
         }
     ));
+}
+
+#[tokio::test]
+async fn definitive_refresh_preflight_error_keeps_current_session() {
+    let replies = vec![
+        auth_response(1, StorageMode::CloudSync, IdentityProvider::EmailPassword),
+        response(
+            2,
+            Err(IpcError {
+                code: kinetib_ipc_protocol::ErrorCode::Busy,
+            }),
+        ),
+    ];
+    let (transport, _) = MockTransport::new(replies);
+    let mut client = IpcClient::new(transport, ClientConfig::default());
+    client
+        .sign_in(
+            "user@example.test",
+            "correct-horse-battery",
+            StorageMode::CloudSync,
+        )
+        .await
+        .expect("CloudSync authentication");
+
+    assert!(matches!(
+        client.refresh_session().await,
+        Err(ClientError::Remote(kinetib_ipc_protocol::ErrorCode::Busy))
+    ));
+    assert!(client.has_session());
+}
+
+#[tokio::test]
+async fn expired_server_authentication_response_is_rejected() {
+    let expired = AuthSession {
+        session_token: "d".repeat(64),
+        storage_mode: StorageMode::CloudSync,
+        device_id: Some(kinetib_ipc_protocol::CloudDeviceId::new()),
+        provider: IdentityProvider::EmailPassword,
+        expires_at_unix_seconds: Some(1),
+        refresh_token: Some("e".repeat(64)),
+        refresh_expires_at_unix_seconds: Some(2),
+    };
+    let (transport, _) = MockTransport::new(vec![response(
+        1,
+        Ok(ResponsePayload::Authenticated(expired)),
+    )]);
+    let mut client = IpcClient::new(transport, ClientConfig::default());
+
+    assert!(matches!(
+        client
+            .sign_in(
+                "expired@example.test",
+                "correct-horse-battery",
+                StorageMode::CloudSync,
+            )
+            .await,
+        Err(ClientError::InvalidAuthenticationResponse)
+    ));
+    assert!(!client.has_session());
 }
 
 #[tokio::test]

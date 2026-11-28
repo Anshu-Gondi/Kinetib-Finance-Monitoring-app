@@ -2,42 +2,72 @@
 
 use crate::core::types::*;
 use crate::core::utils::domain_error::EmiError;
+use analytics_engine::emi_domain::{
+    build_schedule, EmiError as DomainEmiError, InterestMethod, LoanKind, LoanTerms, RateBehavior,
+    RateBenchmark,
+};
 
+/// Backward-compatible major-unit wrapper over the shared integer-minor-unit
+/// EMI domain. New workflows should call `build_schedule` with explicit terms.
 pub fn calculate_emi(
     principal: f64,
     annual_rate: f64,
     tenure_months: u32,
 ) -> Result<f64, EmiError> {
-    if principal <= 0.0 {
+    if !principal.is_finite() || principal <= 0.0 {
         return Err(EmiError::InvalidPrincipal(principal));
     }
-    if annual_rate <= 0.0 {
+    if !annual_rate.is_finite() || annual_rate < 0.0 {
         return Err(EmiError::InvalidRate(annual_rate));
     }
-    if tenure_months == 0 {
+    if tenure_months == 0 || tenure_months > 600 {
         return Err(EmiError::InvalidTenure(tenure_months));
     }
 
-    let r = annual_rate / 12.0 / 100.0;
-    if r.abs() < f64::EPSILON {
+    let principal_minor_f = (principal * 100.0).round();
+    let annual_rate_bps_f = (annual_rate * 100.0).round();
+    if !principal_minor_f.is_finite()
+        || principal_minor_f <= 0.0
+        || principal_minor_f > i64::MAX as f64
+    {
+        return Err(EmiError::InvalidPrincipal(principal));
+    }
+    if !annual_rate_bps_f.is_finite() || annual_rate_bps_f < 0.0 || annual_rate_bps_f > 100_000.0 {
         return Err(EmiError::InvalidRate(annual_rate));
     }
-    let n = tenure_months as f64;
 
-    let factor = (1.0 + r).powf(n);
-    let denom = factor - 1.0;
+    let terms = LoanTerms {
+        loan_kind: LoanKind::Personal,
+        currency_code: *b"XXX",
+        minor_unit_exponent: 2,
+        principal_minor: principal_minor_f as i64,
+        annual_rate_bps: annual_rate_bps_f as u32,
+        apr_bps: None,
+        rate_behavior: RateBehavior::Fixed,
+        benchmark: RateBenchmark::None,
+        interest_method: InterestMethod::ReducingBalance,
+        compounds_per_year: 12,
+        tenure_months: tenure_months as u16,
+        upfront_fee_minor: 0,
+        monthly_fee_minor: 0,
+        first_due_epoch_day: 0,
+    };
 
-    if denom.abs() < f64::EPSILON {
-        return Err(EmiError::InvalidRate(annual_rate));
-    }
+    let schedule = build_schedule(&terms, &[]).map_err(|error| match error {
+        DomainEmiError::InvalidPrincipal => EmiError::InvalidPrincipal(principal),
+        DomainEmiError::InvalidTenure => EmiError::InvalidTenure(tenure_months),
+        DomainEmiError::InvalidAnnualRate
+        | DomainEmiError::InvalidApr
+        | DomainEmiError::InvalidCompoundingFrequency
+        | DomainEmiError::RateOverflow => EmiError::InvalidRate(annual_rate),
+        _ => EmiError::InvalidEmi(0.0),
+    })?;
 
-    let emi = principal * r * factor / denom;
-
-    if !emi.is_finite() || emi <= 0.0 {
-        return Err(EmiError::InvalidEmi(emi));
-    }
-
-    Ok(emi)
+    let first = schedule
+        .installments
+        .first()
+        .ok_or(EmiError::InvalidEmi(0.0))?;
+    Ok(first.total_due_minor as f64 / 100.0)
 }
 
 pub fn is_emi_affordable(
@@ -49,12 +79,14 @@ pub fn is_emi_affordable(
         return Err(EmiError::InvalidEmi(emi));
     }
 
-    if monthly_income <= 0.0 {
+    if !monthly_income.is_finite() || monthly_income <= 0.0 {
         return Err(EmiError::IncomeTooLow(monthly_income));
     }
 
     // Policy invariants
-    if policy.max_emi_percent <= 0.0
+    if !policy.max_emi_percent.is_finite()
+        || !policy.min_surplus_percent.is_finite()
+        || policy.max_emi_percent <= 0.0
         || policy.max_emi_percent > 100.0
         || policy.min_surplus_percent < 0.0
         || policy.min_surplus_percent > 100.0
@@ -180,5 +212,17 @@ mod tests {
 
         let err = is_emi_affordable(emi, income, &policy).unwrap_err();
         assert!(matches!(err, EmiError::InvalidPolicy));
+    }
+    #[test]
+    fn zero_interest_is_a_valid_loan() {
+        let emi = calculate_emi(120_000.0, 0.0, 12).unwrap();
+        assert_eq!(emi, 10_000.0);
+    }
+
+    #[test]
+    fn non_finite_inputs_are_rejected() {
+        assert!(calculate_emi(f64::NAN, 10.0, 12).is_err());
+        assert!(calculate_emi(100_000.0, f64::INFINITY, 12).is_err());
+        assert!(calculate_emi(100_000.0, -1.0, 12).is_err());
     }
 }

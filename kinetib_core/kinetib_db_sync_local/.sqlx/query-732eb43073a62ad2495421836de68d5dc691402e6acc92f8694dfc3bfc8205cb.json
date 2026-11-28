@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT outbox_id AS \"outbox_id!\", request_fingerprint FROM cloud_sync_outbox WHERE cloud_user_id = ?1 AND operation_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "outbox_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "request_fingerprint",
+        "ordinal": 1,
+        "type_info": "Blob"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "732eb43073a62ad2495421836de68d5dc691402e6acc92f8694dfc3bfc8205cb"
+}

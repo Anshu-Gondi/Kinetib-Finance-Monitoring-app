@@ -3,6 +3,7 @@
 //! These are wire contracts only. They do not authenticate users or select a
 //! database. The kernel/application must enforce `StorageMode` on every request.
 
+use kinetib_cloud_domain::CloudDeviceId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -48,9 +49,19 @@ impl fmt::Debug for LoginResult {
 pub struct AuthSession {
     pub session_token: String,
     pub storage_mode: StorageMode,
+    /// Kernel-confirmed installation identity for CloudSync sessions. LocalOnly
+    /// sessions deliberately omit cloud device identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<CloudDeviceId>,
     pub provider: IdentityProvider,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_unix_seconds: Option<u64>,
+    /// CloudSync only. Rotated by `RefreshSession`; never persisted by the UI
+    /// in ordinary preferences. LocalOnly sessions omit this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_expires_at_unix_seconds: Option<u64>,
 }
 
 impl fmt::Debug for AuthSession {
@@ -59,8 +70,17 @@ impl fmt::Debug for AuthSession {
             .debug_struct("AuthSession")
             .field("session_token", &"[REDACTED]")
             .field("storage_mode", &self.storage_mode)
+            .field("device_id", &self.device_id)
             .field("provider", &self.provider)
             .field("expires_at_unix_seconds", &self.expires_at_unix_seconds)
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "refresh_expires_at_unix_seconds",
+                &self.refresh_expires_at_unix_seconds,
+            )
             .finish()
     }
 }
@@ -92,6 +112,44 @@ impl SessionStatus {
     }
 }
 
+/// Short-lived one-time nonce challenge. The native platform identity flow
+/// must include this exact nonce in its Google authorization request.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GoogleAuthChallenge {
+    pub device_id: CloudDeviceId,
+    pub nonce: String,
+    pub expires_at_unix_seconds: u64,
+}
+
+impl GoogleAuthChallenge {
+    pub fn is_well_formed(&self) -> bool {
+        !self.device_id.is_nil()
+            && self.nonce.len() == 64
+            && self.nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && self.expires_at_unix_seconds > 0
+    }
+}
+
+impl fmt::Debug for GoogleAuthChallenge {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("GoogleAuthChallenge")
+            .field("device_id", &self.device_id)
+            .field("nonce", &"[REDACTED]")
+            .field("expires_at_unix_seconds", &self.expires_at_unix_seconds)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CloudDeviceRevocationResult {
+    pub device_id: CloudDeviceId,
+    pub revoked: bool,
+    pub sessions_revoked: u64,
+}
+
 /// `revoked` is false when the session was already expired/revoked. The client
 /// must still erase its local bearer token after a successful logout response.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -112,8 +170,11 @@ mod tests {
         let session = AuthSession {
             session_token: "bearer-secret".into(),
             storage_mode: StorageMode::LocalOnly,
+            device_id: None,
             provider: IdentityProvider::EmailPassword,
             expires_at_unix_seconds: Some(42),
+            refresh_token: None,
+            refresh_expires_at_unix_seconds: None,
         };
 
         assert!(!format!("{legacy:?}").contains("legacy-secret"));

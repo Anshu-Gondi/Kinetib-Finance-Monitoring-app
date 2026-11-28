@@ -220,20 +220,25 @@ pub enum LoanPurpose {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct LoanRequest {
+    /// User-entered monthly household income from the primary applicant.
     pub monthly_income: f64,
+    /// Optional, explicitly user-entered income from an additional borrower.
+    /// The application must never infer or copy the primary applicant's income.
+    pub joint_monthly_income: Option<f64>,
     pub existing_emi: f64,
     pub requested_emi: f64,
-    pub credit_score: u16,
     pub purpose: LoanPurpose,
     pub is_joint: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct LoanAssessment {
+    /// Indicates that the requested payment fits the configured household
+    /// affordability policy. It is not lender approval or credit underwriting.
     pub approved: bool,
     pub max_allowed_emi: f64,
-    pub risk_score: f64,
     pub reason: String,
 }
 

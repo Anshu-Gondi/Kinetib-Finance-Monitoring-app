@@ -1,5 +1,6 @@
 //! Regression tests for explicit local-only authentication and cloud isolation.
 
+use kinetib_db::DbContext;
 use kinetib_db_local::LocalDbContext;
 use kinetib_ipc_protocol::{
     Command, ErrorCode, FeedbackCategory, FeedbackPlatform, FeedbackSubmissionRequest,
@@ -8,6 +9,7 @@ use kinetib_ipc_protocol::{
 use kinetib_kernel::config::KernelConfig;
 use kinetib_kernel::observability::metrics::Metrics;
 use kinetib_kernel::state::KernelState;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,6 +25,7 @@ fn temp_db_path() -> std::path::PathBuf {
 fn config(path: std::path::PathBuf) -> KernelConfig {
     KernelConfig {
         database_url: None,
+        google_client_id: None,
         local_db_path: path,
         socket_path: std::env::temp_dir().join("kinetib-kernel-test.sock"),
         session_ttl: Duration::from_secs(60),
@@ -58,6 +61,7 @@ async fn local_signup_and_login_never_require_a_cloud_database() {
         request(
             1,
             Command::SignUp {
+                display_name: "Local User".into(),
                 email: "private@example.test".into(),
                 password: "local-password-1".into(),
                 storage_mode: StorageMode::LocalOnly,
@@ -126,6 +130,70 @@ async fn local_signup_and_login_never_require_a_cloud_database() {
 }
 
 #[tokio::test]
+async fn local_logout_never_opens_a_configured_cloud_database_connection() {
+    let path = temp_db_path();
+    let local_db = LocalDbContext::connect(&path)
+        .await
+        .expect("open local database");
+    // This lazy pool points to a deliberately unreachable endpoint. LocalOnly
+    // logout must succeed without ever trying to acquire a PostgreSQL connection.
+    let cloud_pool = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_millis(150))
+        .connect_lazy_with(
+            PgConnectOptions::new()
+                .host("127.0.0.1")
+                .port(1)
+                .username("kinetib_test"),
+        );
+    let config = config(path.clone());
+    let state = KernelState::new(
+        Some(DbContext { pool: cloud_pool }),
+        local_db,
+        &config,
+        Arc::new(Metrics::default()),
+    )
+    .expect("create kernel state with offline cloud pool");
+
+    let signup = kinetib_kernel::ipc::dispatch::dispatch(
+        &state,
+        request(
+            1,
+            Command::SignUp {
+                display_name: "Local User".into(),
+                email: "logout-local@example.test".into(),
+                password: "local-logout-password".into(),
+                storage_mode: StorageMode::LocalOnly,
+            },
+            None,
+        ),
+    )
+    .await;
+    let session = match signup.result.expect("LocalOnly signup succeeds") {
+        ResponsePayload::Authenticated(session) => session,
+        other => panic!("unexpected signup response: {other:?}"),
+    };
+
+    let logout = kinetib_kernel::ipc::dispatch::dispatch(
+        &state,
+        request(2, Command::Logout, Some(session.session_token)),
+    )
+    .await;
+    match logout
+        .result
+        .expect("LocalOnly logout must not access PostgreSQL")
+    {
+        ResponsePayload::LoggedOut(result) => assert!(result.revoked),
+        other => panic!("unexpected logout response: {other:?}"),
+    }
+
+    drop(state);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+}
+
+#[tokio::test]
 async fn local_signin_uses_local_identity_namespace() {
     let path = temp_db_path();
     let local_db = LocalDbContext::connect(&path)
@@ -140,6 +208,7 @@ async fn local_signin_uses_local_identity_namespace() {
         request(
             1,
             Command::SignUp {
+                display_name: "Local User".into(),
                 email: "private@example.test".into(),
                 password: "local-password-2".into(),
                 storage_mode: StorageMode::LocalOnly,
@@ -221,6 +290,7 @@ async fn feedback_rejects_unauthenticated_and_localonly_sessions() {
         request(
             2,
             Command::SignUp {
+                display_name: "Local User".into(),
                 email: "feedback-local@example.test".into(),
                 password: "local-feedback-password".into(),
                 storage_mode: StorageMode::LocalOnly,

@@ -172,12 +172,21 @@ impl SessionStore {
         Err(SessionLookupError::InvalidOrExpired)
     }
 
+    /// Revoke a token and return its recorded storage scope. The scope is
+    /// returned even for an expired-but-not-yet-purged entry, allowing logout
+    /// to keep LocalOnly tokens away from the cloud database.
+    pub async fn revoke_with_scope(&self, token: &str) -> Option<StorageMode> {
+        let fingerprint = fingerprint_token(token)?;
+        self.entries
+            .write()
+            .await
+            .remove(&fingerprint)
+            .map(|session| session.storage_mode)
+    }
+
     /// Revoke a token immediately. Invalid token text does not touch the map.
     pub async fn revoke(&self, token: &str) -> bool {
-        let Some(fingerprint) = fingerprint_token(token) else {
-            return false;
-        };
-        self.entries.write().await.remove(&fingerprint).is_some()
+        self.revoke_with_scope(token).await.is_some()
     }
 
     /// Remove expired entries. Returns the number of entries removed.

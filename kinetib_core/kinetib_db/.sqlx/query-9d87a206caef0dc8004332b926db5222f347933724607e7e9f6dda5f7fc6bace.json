@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE public.emi_accounts\n           SET schedule_revision = $1, annual_rate_bps = $2,\n               first_due_epoch_day = $3, updated_at_unix = GREATEST(updated_at_unix, $4)\n           WHERE user_id = $5 AND id = $6 AND revision = $7 AND schedule_revision = $8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d87a206caef0dc8004332b926db5222f347933724607e7e9f6dda5f7fc6bace"
+}

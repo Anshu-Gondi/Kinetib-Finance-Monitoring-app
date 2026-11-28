@@ -5,15 +5,20 @@
 //! is converted from the legacy transaction REAL/DOUBLE column at this boundary.
 
 use sqlx::PgPool;
+use uuid::Uuid;
 
 pub const MAX_BUDGETS_PER_RESPONSE: i64 = 65;
 
 #[derive(Debug, Clone)]
 pub struct BudgetRow {
     pub id: i64,
+    /// Stable cross-device identity; independent of the PostgreSQL BIGINT key.
+    pub sync_id: Uuid,
     pub category: String,
     pub amount_minor_units: i64,
     pub spent_minor_units: i64,
+    /// Outstanding, unpaid EMI obligations for this budget period.
+    pub planned_commitment_minor_units: i64,
     pub period_start_unix: i64,
     pub period_end_unix: Option<i64>,
     pub is_active: bool,
@@ -23,9 +28,11 @@ pub struct BudgetRow {
 fn map_row(row: BudgetQueryRow) -> BudgetRow {
     BudgetRow {
         id: row.id,
+        sync_id: row.sync_id,
         category: row.category,
         amount_minor_units: row.amount_minor_units,
         spent_minor_units: row.spent_minor_units,
+        planned_commitment_minor_units: row.planned_commitment_minor_units,
         period_start_unix: row.period_start_unix,
         period_end_unix: row.period_end_unix,
         is_active: row.is_active,
@@ -35,9 +42,11 @@ fn map_row(row: BudgetQueryRow) -> BudgetRow {
 
 struct BudgetQueryRow {
     id: i64,
+    sync_id: Uuid,
     category: String,
     amount_minor_units: i64,
     spent_minor_units: i64,
+    planned_commitment_minor_units: i64,
     period_start_unix: i64,
     period_end_unix: Option<i64>,
     is_active: bool,
@@ -52,6 +61,7 @@ pub async fn list_budgets(pool: &PgPool, user_id: i64) -> Result<Vec<BudgetRow>,
         r#"
         SELECT
             b.id AS "id!",
+            b.sync_id AS "sync_id!",
             b.category AS "category!",
             b.amount_minor_units AS "amount_minor_units!",
             COALESCE((
@@ -63,6 +73,28 @@ pub async fn list_budgets(pool: &PgPool, user_id: i64) -> Result<Vec<BudgetRow>,
                   AND (b.period_end_unix IS NULL OR t.datetime <= b.period_end_unix)
                   AND (b.category = 'Overall' OR t.category = b.category)
             ), 0)::bigint AS "spent_minor_units!",
+            COALESCE((
+                SELECT SUM(GREATEST(
+                    c.amount_minor
+                    - (
+                        COALESCE((SELECT SUM(a.amount_minor)
+                                  FROM public.emi_payment_allocations a
+                                  WHERE a.user_id = c.user_id AND a.installment_id = i.id), 0)
+                        - COALESCE((SELECT SUM(r.amount_minor)
+                                    FROM public.emi_payment_allocation_reversals r
+                                    JOIN public.emi_payment_allocations ra USING (allocation_id)
+                                    WHERE ra.user_id = c.user_id AND ra.installment_id = i.id), 0)
+                    ),
+                    0
+                ))
+                FROM public.emi_budget_commitments c
+                JOIN public.emi_installments i
+                  ON i.user_id = c.user_id AND i.id = c.installment_id
+                WHERE c.user_id = b.user_id AND c.budget_id = b.id
+                  AND c.is_active = TRUE AND i.is_active = TRUE
+                  AND i.due_epoch_day * 86400 >= b.period_start_unix
+                  AND (b.period_end_unix IS NULL OR i.due_epoch_day * 86400 <= b.period_end_unix)
+            ), 0)::bigint AS "planned_commitment_minor_units!",
             b.period_start_unix AS "period_start_unix!",
             b.period_end_unix AS "period_end_unix?",
             b.is_active AS "is_active!",
@@ -157,8 +189,7 @@ pub async fn update_budget(
             amount_minor_units = $2,
             period_start_unix = $3,
             period_end_unix = $4,
-            updated_at_unix = $5,
-            revision = revision + 1
+            updated_at_unix = $5
         WHERE id = $6 AND user_id = $7 AND revision = $8
         RETURNING id AS "id!"
         "#,
@@ -235,6 +266,7 @@ async fn fetch_budget(
         r#"
         SELECT
             b.id AS "id!",
+            b.sync_id AS "sync_id!",
             b.category AS "category!",
             b.amount_minor_units AS "amount_minor_units!",
             COALESCE((
@@ -246,6 +278,28 @@ async fn fetch_budget(
                   AND (b.period_end_unix IS NULL OR t.datetime <= b.period_end_unix)
                   AND (b.category = 'Overall' OR t.category = b.category)
             ), 0)::bigint AS "spent_minor_units!",
+            COALESCE((
+                SELECT SUM(GREATEST(
+                    c.amount_minor
+                    - (
+                        COALESCE((SELECT SUM(a.amount_minor)
+                                  FROM public.emi_payment_allocations a
+                                  WHERE a.user_id = c.user_id AND a.installment_id = i.id), 0)
+                        - COALESCE((SELECT SUM(r.amount_minor)
+                                    FROM public.emi_payment_allocation_reversals r
+                                    JOIN public.emi_payment_allocations ra USING (allocation_id)
+                                    WHERE ra.user_id = c.user_id AND ra.installment_id = i.id), 0)
+                    ),
+                    0
+                ))
+                FROM public.emi_budget_commitments c
+                JOIN public.emi_installments i
+                  ON i.user_id = c.user_id AND i.id = c.installment_id
+                WHERE c.user_id = b.user_id AND c.budget_id = b.id
+                  AND c.is_active = TRUE AND i.is_active = TRUE
+                  AND i.due_epoch_day * 86400 >= b.period_start_unix
+                  AND (b.period_end_unix IS NULL OR i.due_epoch_day * 86400 <= b.period_end_unix)
+            ), 0)::bigint AS "planned_commitment_minor_units!",
             b.period_start_unix AS "period_start_unix!",
             b.period_end_unix AS "period_end_unix?",
             b.is_active AS "is_active!",

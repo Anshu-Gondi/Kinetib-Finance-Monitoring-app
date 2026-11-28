@@ -6,10 +6,10 @@
 
 use crate::error::{ClientError, TransportError};
 use crate::transport::PayloadTransport;
-use kinetib_ipc_protocol::MAX_PAYLOAD_BYTES;
 use futures_util::{SinkExt, StreamExt};
 use gloo_net::websocket::futures::WebSocket;
 use gloo_net::websocket::Message;
+use kinetib_ipc_protocol::MAX_PAYLOAD_BYTES;
 use std::future::Future;
 use zeroize::Zeroize;
 

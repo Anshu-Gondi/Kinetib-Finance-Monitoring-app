@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emi_budget_commitments\n           (user_id,account_id,installment_id,budget_id,currency_code,minor_unit_exponent,amount_minor,updated_at_unix)\n           SELECT ?1,a.id,i.id,?4,?5,?6,i.total_due_minor,?8\n           FROM emi_accounts a\n           JOIN emi_installments i ON i.user_id=a.user_id AND i.account_id=a.id\n           JOIN budget_allocations b ON b.user_id=a.user_id AND b.id=?4 AND b.is_active=1\n           WHERE a.user_id=?1 AND a.sync_id=?2 AND i.sync_id=?3 AND i.is_active=1\n             AND a.currency_code=?5 AND a.minor_unit_exponent=?6 AND ?6=2\n           ON CONFLICT(installment_id) DO UPDATE SET\n             budget_id=excluded.budget_id,currency_code=excluded.currency_code,\n             minor_unit_exponent=excluded.minor_unit_exponent,amount_minor=excluded.amount_minor,\n             is_active=1,revision=emi_budget_commitments.revision+1,\n             updated_at_unix=excluded.updated_at_unix\n           WHERE ?7 IS NOT NULL AND emi_budget_commitments.revision=?7\n           RETURNING installment_id AS \"installment_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "installment_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c76893ccd31d2190484eeb0bfb5342569470c048e2daa97bff1f424330926f5d"
+}

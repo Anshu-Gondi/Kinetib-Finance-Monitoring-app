@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n            SELECT 1 FROM public.cloud_sync_changes\n            WHERE user_id = $1 AND record_kind = 'transaction' AND record_id = $2\n        ) AS \"has_history!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_history!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0eafe01b09e3ed135c361efd437c9ca97fdc72c7a639d069b9eef0a161f449c2"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE cloud_sessions\n        SET access_token_hash = $2,\n            access_expires_at_unix = $3,\n            last_rotated_at_unix = $4\n        WHERE session_id = $1 AND revoked_at_unix IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50c2d61562d0ebbf8c3529342dfd39bbbfc63d9ca0f375798cb978664e2c637e"
+}

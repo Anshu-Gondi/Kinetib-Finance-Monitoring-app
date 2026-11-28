@@ -1,6 +1,7 @@
 #[cfg(target_arch = "wasm32")]
 mod browser;
 mod budgets;
+mod emi;
 mod feedback;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;

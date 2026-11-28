@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT user_id AS \"user_id!\", allocation_id AS \"allocation_id!\",\n                      amount_minor AS \"amount_minor!\", principal_reversed_minor AS \"principal_reversed_minor!\",\n                      interest_reversed_minor AS \"interest_reversed_minor!\", fees_reversed_minor AS \"fees_reversed_minor!\",\n                      \"reason\" AS \"reason!\", created_at_unix AS \"created_at_unix!\"\n               FROM emi_payment_allocation_reversals WHERE reversal_id=?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "user_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "allocation_id!",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "amount_minor!",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "principal_reversed_minor!",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "interest_reversed_minor!",
+        "ordinal": 4,
+        "type_info": "Integer"
+      },
+      {
+        "name": "fees_reversed_minor!",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "reason!",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at_unix!",
+        "ordinal": 7,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6a1d65d40157831e7d8c4c345afde35f4f43001d03979d7cf183d821b596cc99"
+}

@@ -110,6 +110,8 @@ mod tests {
     fn record(name: &str, description: &str) -> TransactionRecord {
         TransactionRecord {
             id: 1,
+            sync_id: None,
+            revision: None,
             name: name.to_owned(),
             price: 125.5,
             description: description.to_owned(),

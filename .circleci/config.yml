@@ -59,6 +59,6 @@ workflows:
       - build-and-push-t4:
           filters:
             branches:
-              only: main
+              only: release
             tags:
               only: /^v.*/

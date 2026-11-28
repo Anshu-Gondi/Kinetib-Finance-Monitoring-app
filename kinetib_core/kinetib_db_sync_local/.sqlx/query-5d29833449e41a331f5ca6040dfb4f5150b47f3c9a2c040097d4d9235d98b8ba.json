@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS(SELECT 1 FROM cloud_sync_consent WHERE cloud_user_id = ?1 AND device_id = ?2 AND consent_status = 'granted')",
+  "describe": {
+    "columns": [
+      {
+        "name": "EXISTS(SELECT 1 FROM cloud_sync_consent WHERE cloud_user_id = ?1 AND device_id = ?2 AND consent_status = 'granted')",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5d29833449e41a331f5ca6040dfb4f5150b47f3c9a2c040097d4d9235d98b8ba"
+}

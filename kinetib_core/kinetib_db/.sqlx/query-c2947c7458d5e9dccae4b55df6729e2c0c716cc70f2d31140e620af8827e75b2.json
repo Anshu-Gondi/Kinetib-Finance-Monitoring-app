@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id!\", sync_id AS \"sync_id!\", revision AS \"revision!\",\n                  schedule_revision AS \"schedule_revision!\", loan_kind AS \"loan_kind!\",\n                  currency_code AS \"currency_code!\", minor_unit_exponent AS \"minor_unit_exponent!\",\n                  principal_minor AS \"principal_minor!\", annual_rate_bps AS \"annual_rate_bps!\",\n                  apr_bps AS \"apr_bps?\", rate_behavior AS \"rate_behavior!\", benchmark AS \"benchmark!\",\n                  interest_method AS \"interest_method!\", compounds_per_year AS \"compounds_per_year!\",\n                  tenure_months AS \"tenure_months!\", upfront_fee_minor AS \"upfront_fee_minor!\",\n                  monthly_fee_minor AS \"monthly_fee_minor!\", first_due_epoch_day AS \"first_due_epoch_day!\",\n                  is_active AS \"is_active!\"\n           FROM public.emi_accounts WHERE user_id=$1 AND sync_id=$2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "sync_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "revision!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "schedule_revision!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "loan_kind!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 5,
+        "name": "currency_code!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "minor_unit_exponent!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 7,
+        "name": "principal_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 8,
+        "name": "annual_rate_bps!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "apr_bps?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "rate_behavior!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 11,
+        "name": "benchmark!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 12,
+        "name": "interest_method!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 13,
+        "name": "compounds_per_year!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 14,
+        "name": "tenure_months!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 15,
+        "name": "upfront_fee_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 16,
+        "name": "monthly_fee_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 17,
+        "name": "first_due_epoch_day!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 18,
+        "name": "is_active!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c2947c7458d5e9dccae4b55df6729e2c0c716cc70f2d31140e620af8827e75b2"
+}

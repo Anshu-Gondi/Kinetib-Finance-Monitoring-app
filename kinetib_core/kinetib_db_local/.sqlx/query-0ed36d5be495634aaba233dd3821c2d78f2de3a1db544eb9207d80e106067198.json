@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT due_epoch_day AS \"due_epoch_day!\"\n           FROM emi_installments\n           WHERE user_id=?1 AND account_id=?2 AND schedule_revision=?3\n             AND installment_number=?4 AND is_active=1",
+  "describe": {
+    "columns": [
+      {
+        "name": "due_epoch_day!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0ed36d5be495634aaba233dd3821c2d78f2de3a1db544eb9207d80e106067198"
+}

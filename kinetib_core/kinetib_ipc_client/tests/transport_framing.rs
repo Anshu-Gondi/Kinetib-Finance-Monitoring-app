@@ -50,7 +50,7 @@ async fn stream_transport_sends_and_receives_the_shared_frame_format() {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id: request.request_id,
             result: Ok(ResponsePayload::Login(LoginResult {
-                session_token: "integration-token".to_owned(),
+                session_token: "a".repeat(64),
             })),
         };
         let payload = encode_payload(&response).expect("encode response");

@@ -174,21 +174,21 @@ pub fn tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": ToolName::AssessLoan.as_str(),
-                "description": "Assess loan eligibility based on loan request and policy.",
+                "description": "Check a user-entered loan payment against household affordability policy. This is not lender approval or credit underwriting.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "request": {
                             "type": "object",
                             "properties": {
-                                "monthly_income": { "type": "number" },
-                                "existing_emi": { "type": "number" },
-                                "requested_emi": { "type": "number" },
-                                "credit_score": { "type": "integer" },
-                                "purpose": { "type": "string", "enum": ["Personal", "Home", "Education", "Auto"] },
+                                "monthly_income": { "type": "number", "exclusiveMinimum": 0 },
+                                "joint_monthly_income": { "type": "number", "exclusiveMinimum": 0, "description": "Optional additional borrower income, entered explicitly by the user" },
+                                "existing_emi": { "type": "number", "minimum": 0 },
+                                "requested_emi": { "type": "number", "exclusiveMinimum": 0 },
+                                "purpose": { "type": "string", "enum": ["Personal", "Business", "Home", "Education"] },
                                 "is_joint": { "type": "boolean" }
                             },
-                            "required": ["monthly_income", "requested_emi", "credit_score", "purpose"]
+                            "required": ["monthly_income", "existing_emi", "requested_emi", "purpose", "is_joint"]
                         },
                         "policy": {
                             "type": "string",

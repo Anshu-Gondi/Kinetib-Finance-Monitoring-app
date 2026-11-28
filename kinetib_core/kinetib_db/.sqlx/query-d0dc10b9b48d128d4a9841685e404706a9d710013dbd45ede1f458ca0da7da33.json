@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE public.emi_installments\n           SET is_active = FALSE, updated_at_unix = GREATEST(updated_at_unix, $5)\n           WHERE user_id = $1 AND account_id = $2 AND schedule_revision = $3\n             AND installment_number >= $4 AND is_active = TRUE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int2",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0dc10b9b48d128d4a9841685e404706a9d710013dbd45ede1f458ca0da7da33"
+}

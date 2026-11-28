@@ -1,3 +1,7 @@
+pub mod emi;
+pub mod emi_insights;
+pub mod emi_recast;
+
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 

@@ -5,6 +5,7 @@ pub mod config;
 pub mod handlers;
 pub mod ipc;
 pub mod observability;
+pub mod oidc;
 pub mod sessions;
 pub mod shutdown;
 pub mod state;

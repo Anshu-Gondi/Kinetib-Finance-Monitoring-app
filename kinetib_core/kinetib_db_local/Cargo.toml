@@ -11,3 +11,6 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-r
 tokio = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
 kinetib_recurrence = { path = "../kinetib_recurrence" }
+uuid = { version = "1", features = ["v4"] }
+
+kinetib_finance = { path = "../kinetib_finance" }

@@ -29,7 +29,10 @@ pub(crate) struct GeneratedToken {
 /// Generate 256 bits from the OS CSPRNG and return a 64-character hex token.
 pub(crate) fn generate_token() -> Result<GeneratedToken, TokenGenerationError> {
     let mut random = [0_u8; TOKEN_BYTES];
-    getrandom::getrandom(&mut random).map_err(|_| TokenGenerationError)?;
+    if getrandom::getrandom(&mut random).is_err() {
+        random.zeroize();
+        return Err(TokenGenerationError);
+    }
 
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut token = String::with_capacity(TOKEN_HEX_BYTES);

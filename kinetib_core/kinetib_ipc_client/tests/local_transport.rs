@@ -73,7 +73,7 @@ async fn unix_socket_connector_performs_correlated_login_round_trip() {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id: request.request_id,
             result: Ok(ResponsePayload::Login(LoginResult {
-                session_token: "unix-socket-test-token".to_owned(),
+                session_token: "a".repeat(64),
             })),
         };
         let bytes = encode_payload(&response).expect("encode response envelope");

@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT event_id AS \"event_id!\", event_kind, policy_version, data_scope_mask, recorded_at_unix FROM ( SELECT event_id, event_kind, policy_version, data_scope_mask, recorded_at_unix FROM cloud_sync_consent_events WHERE cloud_user_id = ?1 AND device_id = ?2 ORDER BY recorded_at_unix DESC, event_id DESC LIMIT ?3 ) ORDER BY recorded_at_unix ASC, event_id ASC",
+  "describe": {
+    "columns": [
+      {
+        "name": "event_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "event_kind",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "policy_version",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "data_scope_mask",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "recorded_at_unix",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1ee60f6d89e471a728886109359ec9832d86bdfe154e7661657e07fb0c30d54a"
+}

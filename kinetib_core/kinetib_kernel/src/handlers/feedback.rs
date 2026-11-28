@@ -3,7 +3,9 @@
 use crate::sessions::SessionIdentity;
 use crate::state::KernelState;
 use kinetib_app::feedback::{FeedbackService, FeedbackServiceError};
-use kinetib_ipc_protocol::{ErrorCode, FeedbackReceipt, FeedbackSubmissionRequest, StorageMode};
+use kinetib_ipc_protocol::{
+    ErrorCode, FeedbackReceipt, FeedbackStatusResponse, FeedbackSubmissionRequest, StorageMode,
+};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -71,7 +73,7 @@ pub async fn submit(
         return Err(ErrorCode::Forbidden);
     }
     if !state
-        .cloud_recurring_schema_ready
+        .cloud_schema_ready
         .load(std::sync::atomic::Ordering::Acquire)
     {
         return Err(ErrorCode::Busy);
@@ -90,6 +92,40 @@ pub async fn submit(
         .map_err(map_service_error)
 }
 
+/// Retrieves status through the authenticated CloudSync principal.
+
+pub async fn get_status(
+    state: &KernelState,
+
+    identity: &SessionIdentity,
+
+    submission_id: uuid::Uuid,
+) -> Result<FeedbackStatusResponse, ErrorCode> {
+    if identity.storage_mode != StorageMode::CloudSync {
+        return Err(ErrorCode::Forbidden);
+    }
+
+    if !state
+        .cloud_schema_ready
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        return Err(ErrorCode::Busy);
+    }
+
+    let db = state.db.as_ref().ok_or(ErrorCode::Busy)?;
+
+    let status = FeedbackService::new(db)
+        .get_status(&identity.principal, submission_id)
+        .await
+        .map_err(map_service_error)?;
+
+    Ok(FeedbackStatusResponse {
+        submission_id,
+
+        status,
+    })
+}
+
 fn map_service_error(error: FeedbackServiceError) -> ErrorCode {
     match error {
         FeedbackServiceError::Validation(_) => ErrorCode::InvalidRequest,
@@ -97,6 +133,16 @@ fn map_service_error(error: FeedbackServiceError) -> ErrorCode {
             kinetib_db::feedback::FeedbackRepositoryError::IdempotencyConflict => {
                 ErrorCode::Conflict
             }
+            kinetib_db::feedback::FeedbackRepositoryError::NotFound => ErrorCode::NotFound,
+
+            kinetib_db::feedback::FeedbackRepositoryError::InvalidSubmissionId => {
+                ErrorCode::InvalidRequest
+            }
+
+            kinetib_db::feedback::FeedbackRepositoryError::InvalidStoredStatus => {
+                ErrorCode::Internal
+            }
+
             kinetib_db::feedback::FeedbackRepositoryError::InvalidOwner => ErrorCode::Forbidden,
             kinetib_db::feedback::FeedbackRepositoryError::Database(_)
             | kinetib_db::feedback::FeedbackRepositoryError::Serialization => ErrorCode::Internal,

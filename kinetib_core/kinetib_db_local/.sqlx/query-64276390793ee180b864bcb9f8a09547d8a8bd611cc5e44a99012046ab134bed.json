@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE emi_accounts\n           SET schedule_revision=?1, annual_rate_bps=?2,\n               first_due_epoch_day=?3, updated_at_unix=MAX(updated_at_unix,?4)\n           WHERE user_id=?5 AND id=?6 AND revision=?7 AND schedule_revision=?8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "64276390793ee180b864bcb9f8a09547d8a8bd611cc5e44a99012046ab134bed"
+}

@@ -11,6 +11,7 @@ use crate::auth::AuthenticatedPrincipal;
 use kinetib_db::DbContext;
 use kinetib_db_local::LocalDbContext;
 use thiserror::Error;
+use uuid::Uuid;
 
 const MAX_PAGE: u32 = 10_000;
 const MAX_PAGE_SIZE: u16 = 100;
@@ -32,6 +33,11 @@ pub enum TransactionRecurringFrequency {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransactionRecord {
     pub id: i64,
+    /// Stable identity for CloudSync records and profile-local identity for
+    /// LocalOnly records. A local UUID never implies CloudSync consent.
+    pub sync_id: Option<Uuid>,
+    /// Revision within the active storage scope (PostgreSQL or local profile).
+    pub revision: Option<i64>,
     pub name: String,
     pub price: f64,
     pub description: String,
@@ -128,6 +134,8 @@ pub enum TransactionError {
 #[derive(Debug)]
 struct RawTransaction {
     id: i64,
+    sync_id: Option<Uuid>,
+    revision: Option<i64>,
     name: Option<String>,
     name_within_limit: bool,
     price: f64,
@@ -146,6 +154,8 @@ impl From<kinetib_db::transactions::TransactionRow> for RawTransaction {
     fn from(row: kinetib_db::transactions::TransactionRow) -> Self {
         Self {
             id: row.id,
+            sync_id: Some(row.sync_id),
+            revision: Some(row.revision),
             name: row.name,
             name_within_limit: row.name_within_limit,
             price: row.price,
@@ -166,6 +176,10 @@ impl From<kinetib_db_local::transactions::TransactionRow> for RawTransaction {
     fn from(row: kinetib_db_local::transactions::TransactionRow) -> Self {
         Self {
             id: row.id,
+            // LocalOnly identities are stable inside the profile's SQLite store;
+            // they do not grant or imply CloudSync consent.
+            sync_id: Some(row.sync_id),
+            revision: Some(row.revision),
             name: row.name,
             name_within_limit: row.name_within_limit,
             price: row.price,
@@ -364,14 +378,11 @@ pub async fn delete_transaction(
     }
     // The nested Option distinguishes a missing row from a deleted row with no
     // receipt URL. The URL itself is deliberately never treated as a path here.
-    let _former_receipt_url = kinetib_db::transactions::delete_transaction(
-        &db.pool,
-        principal.user_id(),
-        transaction_id,
-    )
-    .await
-    .map_err(|_| TransactionError::Database)?
-    .ok_or(TransactionError::NotFound)?;
+    let _former_receipt_url =
+        kinetib_db::transactions::delete_transaction(&db.pool, principal.user_id(), transaction_id)
+            .await
+            .map_err(|_| TransactionError::Database)?
+            .ok_or(TransactionError::NotFound)?;
     Ok(TransactionDeleteResult {
         transaction_id,
         deleted: true,
@@ -386,14 +397,11 @@ pub async fn delete_transaction_local(
     if transaction_id <= 0 {
         return Err(TransactionError::InvalidInput);
     }
-    let _former_receipt_url = kinetib_db_local::transactions::delete_transaction(
-        db,
-        principal.user_id(),
-        transaction_id,
-    )
-    .await
-    .map_err(|_| TransactionError::Database)?
-    .ok_or(TransactionError::NotFound)?;
+    let _former_receipt_url =
+        kinetib_db_local::transactions::delete_transaction(db, principal.user_id(), transaction_id)
+            .await
+            .map_err(|_| TransactionError::Database)?
+            .ok_or(TransactionError::NotFound)?;
     Ok(TransactionDeleteResult {
         transaction_id,
         deleted: true,
@@ -500,8 +508,15 @@ fn map_record(row: RawTransaction) -> Result<TransactionRecord, TransactionError
     if row.is_recurring != recurring_frequency.is_some() {
         return Err(TransactionError::InvalidStoredRecord);
     }
+    match (row.sync_id, row.revision) {
+        (Some(sync_id), Some(revision)) if !sync_id.is_nil() && revision > 0 => {}
+        (None, None) => {}
+        _ => return Err(TransactionError::InvalidStoredRecord),
+    }
     Ok(TransactionRecord {
         id: row.id,
+        sync_id: row.sync_id,
+        revision: row.revision,
         name,
         price: row.price,
         description,
@@ -744,9 +759,7 @@ fn to_local_changes(
     }
 }
 
-fn to_pg_frequency(
-    value: TransactionRecurringFrequency,
-) -> kinetib_db::models::RecurringFrequency {
+fn to_pg_frequency(value: TransactionRecurringFrequency) -> kinetib_db::models::RecurringFrequency {
     match value {
         TransactionRecurringFrequency::Daily => kinetib_db::models::RecurringFrequency::Daily,
         TransactionRecurringFrequency::Weekly => kinetib_db::models::RecurringFrequency::Weekly,
@@ -812,9 +825,13 @@ fn add_string_bytes(
 mod tests {
     use super::*;
 
+    include!("transaction_sync_identity_tests.rs");
+
     fn raw_transaction(id: i64) -> RawTransaction {
         RawTransaction {
             id,
+            sync_id: None,
+            revision: None,
             name: Some(format!("Transaction {id}")),
             name_within_limit: true,
             price: 12.5,

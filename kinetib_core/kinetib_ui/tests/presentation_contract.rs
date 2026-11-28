@@ -9,6 +9,8 @@ fn records_render_without_changing_transaction_values() {
         has_more: false,
         items: vec![TransactionRecord {
             id: 42,
+            sync_id: None,
+            revision: None,
             name: "Groceries".to_owned(),
             price: 849.25,
             description: "Weekly purchase".to_owned(),
@@ -33,6 +35,8 @@ fn large_page_display_is_bounded_and_explicit() {
     let items = (0..100)
         .map(|id| TransactionRecord {
             id,
+            sync_id: None,
+            revision: None,
             name: format!("Transaction {id}"),
             price: 1.0,
             description: "d".repeat(512),

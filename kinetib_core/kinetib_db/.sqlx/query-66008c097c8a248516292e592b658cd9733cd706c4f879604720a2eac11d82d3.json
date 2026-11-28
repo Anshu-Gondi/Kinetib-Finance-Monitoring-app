@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT h.event_id AS \"event_id!\",\n               h.effective_installment AS \"effective_installment!\",\n               h.annual_rate_bps AS \"annual_rate_bps!\",\n               h.event_kind AS \"event_kind!\",\n               h.recorded_at_unix AS \"recorded_at_unix!\"\n        FROM public.emi_rate_history AS h\n        JOIN public.emi_accounts AS a\n          ON a.user_id = h.user_id AND a.id = h.account_id\n        WHERE h.user_id = $1 AND a.sync_id = $2\n        ORDER BY h.recorded_at_unix ASC, h.effective_installment ASC, h.event_id ASC\n        LIMIT 25\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "effective_installment!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 2,
+        "name": "annual_rate_bps!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "event_kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "recorded_at_unix!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "66008c097c8a248516292e592b658cd9733cd706c4f879604720a2eac11d82d3"
+}

@@ -9,58 +9,85 @@ pub fn assess_loan_checked(
     request: &LoanRequest,
     policy: &LoanPolicy,
 ) -> Result<LoanAssessment, AppError> {
-    if request.monthly_income <= 0.0 {
+    if !request.monthly_income.is_finite() || request.monthly_income <= 0.0 {
         return Err(AppError::InvalidInput(
-            "Monthly income must be positive".to_string(),
+            "Monthly income must be positive and finite".to_string(),
+        ));
+    }
+    if !request.existing_emi.is_finite() || request.existing_emi < 0.0 {
+        return Err(AppError::InvalidInput(
+            "Existing monthly EMI commitments must be finite and non-negative".to_string(),
+        ));
+    }
+    if !request.requested_emi.is_finite() || request.requested_emi <= 0.0 {
+        return Err(AppError::InvalidInput(
+            "Requested monthly EMI must be positive and finite".to_string(),
         ));
     }
 
-    // Check loan purpose against policy
+    // Joint income is accepted only as a separate, explicit input. Never assume
+    // that another borrower contributes the primary borrower's income.
+    let household_income = if request.is_joint {
+        if !policy.emi_policy.joint_borrowers {
+            return Err(AppError::InvalidInput(
+                "Joint borrower assessment is disabled by the selected policy".to_string(),
+            ));
+        }
+        let joint_income = request.joint_monthly_income.ok_or_else(|| {
+            AppError::InvalidInput(
+                "Joint borrower monthly income must be entered explicitly".to_string(),
+            )
+        })?;
+        if !joint_income.is_finite() || joint_income <= 0.0 {
+            return Err(AppError::InvalidInput(
+                "Joint borrower monthly income must be positive and finite".to_string(),
+            ));
+        }
+        request.monthly_income + joint_income
+    } else {
+        if request.joint_monthly_income.is_some() {
+            return Err(AppError::InvalidInput(
+                "Joint borrower income was supplied for a non-joint assessment".to_string(),
+            ));
+        }
+        request.monthly_income
+    };
+    if !household_income.is_finite() || household_income <= 0.0 {
+        return Err(AppError::InvalidInput(
+            "Combined household income is outside the supported range".to_string(),
+        ));
+    }
+
     match request.purpose {
         LoanPurpose::Business if !policy.allow_business_loans => {
             return Err(AppError::Domain(DomainError::ProfileInvariantViolated {
-                reason: "Business loans not allowed".to_string(),
+                reason: "Business loans not allowed by the selected policy".to_string(),
             }));
         }
         LoanPurpose::Personal if !policy.allow_personal_loans => {
             return Err(AppError::Domain(DomainError::ProfileInvariantViolated {
-                reason: "Personal loans not allowed".to_string(),
+                reason: "Personal loans not allowed by the selected policy".to_string(),
             }));
         }
         _ => {}
     }
 
-    // Compute effective income: account for existing EMIs and joint borrowers
-    let mut effective_income = request.monthly_income - request.existing_emi;
-    if request.is_joint && policy.emi_policy.joint_borrowers {
-        // For simplicity, assume joint borrower adds same income as primary
-        effective_income += request.monthly_income;
+    // Check the complete monthly debt obligation, not only the proposed EMI.
+    let total_emi = request.existing_emi + request.requested_emi;
+    if !total_emi.is_finite() {
+        return Err(AppError::InvalidInput(
+            "Combined EMI commitments exceed the supported range".to_string(),
+        ));
     }
+    is_emi_affordable(total_emi, household_income, &policy.emi_policy).map_err(AppError::from)?;
 
-    if effective_income <= 0.0 {
-        return Err(AppError::Domain(DomainError::InvalidIncome {
-            value: effective_income,
-        }));
-    }
-
-    let max_allowed_emi = effective_income * policy.emi_policy.max_emi_percent / 100.0;
-
-    // Check EMI affordability using effective income
-    is_emi_affordable(request.requested_emi, effective_income, &policy.emi_policy)
-        .map_err(AppError::from)?;
-
-    // Simple risk scoring based on credit score
-    let risk_score = match request.credit_score {
-        750..=900 => 0.1,
-        650..=749 => 0.3,
-        _ => 0.6,
-    };
-
+    let max_by_debt_ratio = household_income * policy.emi_policy.max_emi_percent / 100.0;
+    let max_by_surplus = household_income * (100.0 - policy.emi_policy.min_surplus_percent) / 100.0;
+    let max_allowed_emi = (max_by_debt_ratio.min(max_by_surplus) - request.existing_emi).max(0.0);
     Ok(LoanAssessment {
         approved: true,
         max_allowed_emi,
-        risk_score,
-        reason: "Approved".to_string(),
+        reason: "Affordability policy passed using explicitly entered household figures; this is not lender approval or credit underwriting".to_string(),
     })
 }
 
@@ -70,7 +97,6 @@ pub fn assess_loan(request: &LoanRequest, policy: &LoanPolicy) -> LoanAssessment
         Err(err) => LoanAssessment {
             approved: false,
             max_allowed_emi: 0.0,
-            risk_score: 0.7,
             reason: err.to_string(),
         },
     }
@@ -86,9 +112,9 @@ mod tests {
 
         let request = LoanRequest {
             monthly_income: 80_000.0,
+            joint_monthly_income: None,
             existing_emi: 10_000.0,
             requested_emi: 20_000.0,
-            credit_score: 780,
             purpose: LoanPurpose::Personal,
             is_joint: false,
         };
@@ -103,9 +129,9 @@ mod tests {
 
         let request = LoanRequest {
             monthly_income: 80_000.0,
+            joint_monthly_income: None,
             existing_emi: 5_000.0,
             requested_emi: 15_000.0,
-            credit_score: 720,
             purpose: LoanPurpose::Business,
             is_joint: false,
         };
@@ -120,9 +146,9 @@ mod tests {
 
         let request = LoanRequest {
             monthly_income: 30_000.0,
+            joint_monthly_income: None,
             existing_emi: 5_000.0,
             requested_emi: 15_000.0,
-            credit_score: 680,
             purpose: LoanPurpose::Personal,
             is_joint: false,
         };
@@ -138,9 +164,9 @@ mod tests {
 
         let request1 = LoanRequest {
             monthly_income: 50_000.0,
+            joint_monthly_income: None,
             existing_emi: 0.0,
             requested_emi: 28_000.0, // 56% → allowed
-            credit_score: 700,
             purpose: LoanPurpose::Personal,
             is_joint: false,
         };
@@ -148,9 +174,9 @@ mod tests {
 
         let request2 = LoanRequest {
             monthly_income: 50_000.0,
+            joint_monthly_income: None,
             existing_emi: 0.0,
             requested_emi: 31_000.0, // 62% → exceeds 60%
-            credit_score: 700,
             purpose: LoanPurpose::Personal,
             is_joint: false,
         };
@@ -164,9 +190,9 @@ mod tests {
 
         let request = LoanRequest {
             monthly_income: 80_000.0,
+            joint_monthly_income: None,
             existing_emi: 0.0,
             requested_emi: 20_000.0,
-            credit_score: 750,
             purpose: LoanPurpose::Business,
             is_joint: false,
         };
@@ -180,9 +206,9 @@ mod tests {
 
         let request = LoanRequest {
             monthly_income: 100_000.0,
+            joint_monthly_income: Some(50_000.0),
             existing_emi: 10_000.0,
             requested_emi: 40_000.0,
-            credit_score: 720,
             purpose: LoanPurpose::Personal,
             is_joint: true,
         };
@@ -194,21 +220,21 @@ mod tests {
     // 🔹 New tests for joint borrower and existing EMI logic
 
     #[test]
-    fn joint_borrower_doubles_effective_income() {
+    fn joint_borrower_with_explicit_income_is_assessed() {
         let emi_policy = EmiPolicy::custom(50.0, 10.0, IncomeType::Salaried, true);
         let loan_policy = LoanPolicy::custom(emi_policy, true, true);
 
         let request = LoanRequest {
             monthly_income: 50_000.0,
+            joint_monthly_income: Some(50_000.0),
             existing_emi: 10_000.0,
-            requested_emi: 35_000.0, // would fail if solo
-            credit_score: 730,
+            requested_emi: 35_000.0,
             purpose: LoanPurpose::Personal,
-            is_joint: true, // joint doubles effective income
+            is_joint: true,
         };
 
         let result = assess_loan(&request, &loan_policy);
-        assert!(result.approved); // ✅ joint allows higher EMI
+        assert!(result.approved);
     }
 
     #[test]
@@ -218,14 +244,68 @@ mod tests {
 
         let request = LoanRequest {
             monthly_income: 60_000.0,
-            existing_emi: 20_000.0,  // high existing EMI
-            requested_emi: 25_000.0, // 25k / 40k → 62.5% > 50%
-            credit_score: 720,
+            joint_monthly_income: None,
+            existing_emi: 20_000.0, // Existing EMI is included in total debt service.
+            requested_emi: 25_000.0,
             purpose: LoanPurpose::Personal,
             is_joint: false,
         };
 
         let result = assess_loan(&request, &loan_policy);
         assert!(!result.approved); // ❌ fails affordability
+    }
+    #[test]
+    fn affordability_does_not_require_credit_score_data() {
+        let policy = LoanPolicy::custom(
+            EmiPolicy::custom(50.0, 10.0, IncomeType::Salaried, false),
+            true,
+            true,
+        );
+        let request = LoanRequest {
+            monthly_income: 80_000.0,
+            joint_monthly_income: None,
+            existing_emi: 10_000.0,
+            requested_emi: 20_000.0,
+            purpose: LoanPurpose::Personal,
+            is_joint: false,
+        };
+        let result = assess_loan(&request, &policy);
+        assert!(result.approved);
+    }
+
+    #[test]
+    fn joint_assessment_respects_policy_permission() {
+        let policy = LoanPolicy::custom(
+            EmiPolicy::custom(50.0, 10.0, IncomeType::Salaried, false),
+            true,
+            true,
+        );
+        let request = LoanRequest {
+            monthly_income: 50_000.0,
+            joint_monthly_income: Some(40_000.0),
+            existing_emi: 0.0,
+            requested_emi: 20_000.0,
+            purpose: LoanPurpose::Personal,
+            is_joint: true,
+        };
+        assert!(!assess_loan(&request, &policy).approved);
+    }
+
+    #[test]
+    fn joint_assessment_rejects_unprovided_joint_income() {
+        let policy = LoanPolicy::custom(
+            EmiPolicy::custom(50.0, 10.0, IncomeType::Salaried, true),
+            true,
+            true,
+        );
+        let request = LoanRequest {
+            monthly_income: 50_000.0,
+            joint_monthly_income: None,
+            existing_emi: 0.0,
+            requested_emi: 20_000.0,
+            purpose: LoanPurpose::Personal,
+            is_joint: true,
+        };
+        assert!(!assess_loan(&request, &policy).approved);
     }
 }

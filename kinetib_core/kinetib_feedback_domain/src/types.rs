@@ -22,6 +22,30 @@ impl FeedbackCategory {
     }
 }
 
+/// User-visible lifecycle status for an authenticated feedback submission.
+/// The values intentionally match the database CHECK constraint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeedbackStatus {
+    New,
+    Triaged,
+    InProgress,
+    Resolved,
+    Closed,
+}
+
+impl FeedbackStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Triaged => "triaged",
+            Self::InProgress => "in_progress",
+            Self::Resolved => "resolved",
+            Self::Closed => "closed",
+        }
+    }
+}
+
 /// Allowlisted FinTally feature area affected by a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

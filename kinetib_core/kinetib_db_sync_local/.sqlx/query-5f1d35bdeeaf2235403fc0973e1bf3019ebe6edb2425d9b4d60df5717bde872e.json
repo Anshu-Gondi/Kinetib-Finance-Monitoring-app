@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cloud_sync_outbox (cloud_user_id, device_id, operation_id, record_kind, record_id, operation_kind, expected_revision, origin_device_id, client_created_at_unix, payload, request_fingerprint, status, attempt_count, available_at_unix, created_at_unix, updated_at_unix) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?2, ?8, ?9, ?10, 'pending', 0, ?11, ?11, ?11) RETURNING outbox_id AS \"outbox_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "outbox_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5f1d35bdeeaf2235403fc0973e1bf3019ebe6edb2425d9b4d60df5717bde872e"
+}

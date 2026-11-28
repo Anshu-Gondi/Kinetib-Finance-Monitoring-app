@@ -1,0 +1,30 @@
+[package]
+name = "kinetib_zakanto"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+license-file.workspace = true
+description = "Sub-microsecond device fingerprinting, Blake3 key derivation, and binary-sealed runtime integrity for Rust, Zig, and C++"
+readme = "readme.md"
+keywords = ["security", "integrity", "ffi", "zig", "embedded"]
+categories = ["cryptography", "hardware-support", "embedded"]
+include = [
+    "Cargo.toml",
+    "readme.md",
+    "build.rs",
+    "src/**",
+    "include/**",
+    "zig_core/build.zig",
+    "zig_core/build.zig.zon",
+    "zig_core/src/**",
+]
+
+[dependencies]
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+
+[dev-dependencies]
+rand_core = { version = "0.6", features = ["std"] }
+
+[build-dependencies]
+bindgen = "0.72.1"

@@ -8,6 +8,7 @@ pub mod recurrence;
 
 use crate::models::RecurringFrequency;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 // Text lengths are constrained in the SQL projection literals below. Keep those
 // limits synchronized with the IPC protocol field bounds.
@@ -15,6 +16,10 @@ use sqlx::PgPool;
 #[derive(Debug, Clone)]
 pub struct TransactionRow {
     pub id: i64,
+    /// Stable cross-device identity; independent of the PostgreSQL BIGINT key.
+    pub sync_id: Uuid,
+    /// Positive database-maintained synchronization revision.
+    pub revision: i64,
     pub name: Option<String>,
     pub name_within_limit: bool,
     pub price: f64,
@@ -87,6 +92,8 @@ pub async fn create_transaction(
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::recurring_frequency, NULL)
         RETURNING
             id,
+            sync_id,
+            revision,
             CASE WHEN octet_length(name) <= 128 THEN name ELSE NULL END AS "name?",
             (octet_length(name) <= 128) AS "name_within_limit!",
             price,
@@ -114,6 +121,8 @@ pub async fn create_transaction(
 
     Ok(TransactionRow {
         id: row.id,
+        sync_id: row.sync_id,
+        revision: row.revision,
         name: row.name,
         name_within_limit: row.name_within_limit,
         price: row.price,
@@ -141,6 +150,8 @@ pub async fn list_transactions(
         r#"
         SELECT
             id,
+            sync_id,
+            revision,
             CASE WHEN COALESCE(octet_length(name) <= 128, FALSE) THEN name ELSE NULL END AS "name?",
             COALESCE(octet_length(name) <= 128, FALSE) AS "name_within_limit!",
             price,
@@ -169,6 +180,8 @@ pub async fn list_transactions(
         .into_iter()
         .map(|row| TransactionRow {
             id: row.id,
+            sync_id: row.sync_id,
+            revision: row.revision,
             name: row.name,
             name_within_limit: row.name_within_limit,
             price: row.price,
@@ -226,6 +239,8 @@ pub async fn update_transaction(
         WHERE id = $15 AND user_id = $16
         RETURNING
             id,
+            sync_id,
+            revision,
             CASE WHEN octet_length(name) <= 128 THEN name ELSE NULL END AS "name?",
             (octet_length(name) <= 128) AS "name_within_limit!",
             price,
@@ -261,6 +276,8 @@ pub async fn update_transaction(
 
     Ok(row.map(|row| TransactionRow {
         id: row.id,
+        sync_id: row.sync_id,
+        revision: row.revision,
         name: row.name,
         name_within_limit: row.name_within_limit,
         price: row.price,

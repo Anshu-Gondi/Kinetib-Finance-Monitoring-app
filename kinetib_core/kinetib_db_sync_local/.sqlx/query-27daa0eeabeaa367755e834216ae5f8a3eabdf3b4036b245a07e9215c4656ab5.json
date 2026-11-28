@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT consent_status, policy_version, data_scope_mask, updated_at_unix FROM cloud_sync_consent WHERE cloud_user_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "consent_status",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "policy_version",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "data_scope_mask",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at_unix",
+        "ordinal": 3,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "27daa0eeabeaa367755e834216ae5f8a3eabdf3b4036b245a07e9215c4656ab5"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cloud_sync_consent (cloud_user_id, device_id, consent_status, policy_version, data_scope_mask, granted_at_unix, revoked_at_unix, updated_at_unix) VALUES (?1, ?2, 'granted', ?3, ?4, ?5, NULL, ?5) ON CONFLICT(cloud_user_id, device_id) DO UPDATE SET consent_status = 'granted', policy_version = excluded.policy_version, data_scope_mask = excluded.data_scope_mask, granted_at_unix = CASE WHEN cloud_sync_consent.consent_status = 'revoked' THEN excluded.granted_at_unix ELSE cloud_sync_consent.granted_at_unix END, revoked_at_unix = NULL, updated_at_unix = excluded.updated_at_unix",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "7a7ad64b97e40cc4b1867209abee259178f2f5b15718f8f67215079de2bb4ef7"
+}

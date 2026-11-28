@@ -1,0 +1,80 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.user_id AS \"user_id!\", owner.sync_id AS \"account_sync_id!\",\n                  installment.sync_id AS \"installment_sync_id?\",\n                  a.transaction_sync_id AS \"transaction_sync_id!\",\n                  a.allocation_kind AS \"allocation_kind!\",\n                  a.effective_installment AS \"effective_installment!\",\n                  a.amount_minor AS \"amount_minor!\",\n                  a.principal_paid_minor AS \"principal_paid_minor!\",\n                  a.interest_paid_minor AS \"interest_paid_minor!\",\n                  a.fees_paid_minor AS \"fees_paid_minor!\",\n                  a.created_at_unix AS \"created_at_unix!\"\n           FROM emi_payment_allocations a\n           JOIN emi_accounts owner ON owner.user_id=a.user_id AND owner.id=a.account_id\n           LEFT JOIN emi_installments installment\n             ON installment.user_id=a.user_id AND installment.id=a.installment_id\n           WHERE a.allocation_id=?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "user_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "account_sync_id!",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "installment_sync_id?",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "transaction_sync_id!",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "allocation_kind!",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "effective_installment!",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "amount_minor!",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "principal_paid_minor!",
+        "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "interest_paid_minor!",
+        "ordinal": 8,
+        "type_info": "Integer"
+      },
+      {
+        "name": "fees_paid_minor!",
+        "ordinal": 9,
+        "type_info": "Integer"
+      },
+      {
+        "name": "created_at_unix!",
+        "ordinal": 10,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bce6faa2042e67e0f482001d081611d64cf7ac43738f6483c26a065b71007790"
+}

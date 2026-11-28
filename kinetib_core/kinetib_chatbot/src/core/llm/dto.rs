@@ -42,6 +42,5 @@ pub struct EmiResult {
 pub struct LoanAssessmentResult {
     pub approved: bool,
     pub max_allowed_emi: f64,
-    pub risk_score: f64,
     pub reason: String,
 }

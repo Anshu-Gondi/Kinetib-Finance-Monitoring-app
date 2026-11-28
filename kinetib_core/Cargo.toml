@@ -6,6 +6,7 @@ members = [
     "kinetib_chatbot",
     "kinetib_db",
     "kinetib_db_local",
+    "kinetib_db_sync_local",
     "kinetib_axum",
     "kinetib_voice",
     "kinetib_voice/offline_builder",
@@ -17,6 +18,10 @@ members = [
     "kinetib_ui",
     "kinetib_budget_domain",
     "kinetib_feedback_domain",
+    "kinetib_cloud_domain",
+    "kinetib_sync_domain",
+    "kinetib_cloud_protocol",
+    "kinetib_zakanto",
 ]
 
 [workspace.package]

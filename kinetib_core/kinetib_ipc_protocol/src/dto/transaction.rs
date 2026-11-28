@@ -4,6 +4,7 @@
 //! a database row or domain object belongs in the service/adapter layer.
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// Frequency of a recurring transaction.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -84,6 +85,16 @@ pub struct UpdateTransactionRequest {
 #[serde(deny_unknown_fields)]
 pub struct TransactionRecord {
     pub id: i64,
+    /// Stable profile identity. For LocalOnly it remains scoped to that local
+    /// profile and does not imply CloudSync consent or cross-device visibility.
+    /// `None` is retained only for legacy response compatibility; current local
+    /// and CloudSync repositories return a non-nil identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_id: Option<Uuid>,
+    /// Positive record revision; LocalOnly revisions remain profile-local.
+    /// `None` is retained only for legacy response compatibility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i64>,
     pub name: String,
     pub price: f64,
     pub description: String,
@@ -94,6 +105,21 @@ pub struct TransactionRecord {
     pub receipt_url: Option<String>,
 }
 
+impl TransactionRecord {
+    /// Validate the paired identity metadata at the IPC trust boundary.
+    /// LocalOnly records have neither field; CloudSync records require both.
+    pub fn is_well_formed(&self) -> bool {
+        if self.id <= 0 {
+            return false;
+        }
+        match (self.sync_id, self.revision) {
+            (None, None) => true,
+            (Some(sync_id), Some(revision)) => !sync_id.is_nil() && revision > 0,
+            _ => false,
+        }
+    }
+}
+
 /// A bounded page of transaction records.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -102,6 +128,15 @@ pub struct TransactionPage {
     pub page_size: u16,
     pub has_more: bool,
     pub items: Vec<TransactionRecord>,
+}
+
+impl TransactionPage {
+    pub fn is_well_formed(&self) -> bool {
+        self.page > 0
+            && self.page_size > 0
+            && self.items.len() <= usize::from(self.page_size)
+            && self.items.iter().all(TransactionRecord::is_well_formed)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -146,6 +181,8 @@ mod tests {
             has_more: false,
             items: vec![TransactionRecord {
                 id: 7,
+                sync_id: None,
+                revision: None,
                 name: "Groceries".to_owned(),
                 price: 12.5,
                 description: "Weekly shopping".to_owned(),
@@ -160,6 +197,69 @@ mod tests {
         let encoded = serde_json::to_string(&page).unwrap();
         let decoded: TransactionPage = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, page);
+        assert!(decoded.is_well_formed());
+        let value: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        assert!(value["items"][0].get("sync_id").is_none());
+        assert!(value["items"][0].get("revision").is_none());
+    }
+
+    #[test]
+    fn cloud_transaction_identity_and_revision_round_trip() {
+        use uuid::Uuid;
+
+        let record = super::TransactionRecord {
+            id: 9,
+            sync_id: Some(Uuid::from_u128(9)),
+            revision: Some(4),
+            name: "Cloud transaction".into(),
+            price: 12.0,
+            description: String::new(),
+            datetime_unix_seconds: 1_800_000_000,
+            category: "General".into(),
+            is_recurring: false,
+            recurring_frequency: None,
+            receipt_url: None,
+        };
+        assert!(record.is_well_formed());
+        let encoded = serde_json::to_string(&record).unwrap();
+        assert!(encoded.contains("00000000-0000-0000-0000-000000000009"));
+        assert!(encoded.contains("\"revision\":4"));
+        let restored: super::TransactionRecord = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(restored, record);
+    }
+
+    #[test]
+    fn transaction_identity_metadata_must_be_paired_non_nil_and_positive() {
+        use uuid::Uuid;
+
+        let base = super::TransactionRecord {
+            id: 1,
+            sync_id: None,
+            revision: None,
+            name: "Transaction".into(),
+            price: 1.0,
+            description: String::new(),
+            datetime_unix_seconds: 1,
+            category: "General".into(),
+            is_recurring: false,
+            recurring_frequency: None,
+            receipt_url: None,
+        };
+        assert!(base.is_well_formed());
+
+        let mut mismatched = base.clone();
+        mismatched.sync_id = Some(Uuid::from_u128(1));
+        assert!(!mismatched.is_well_formed());
+
+        let mut nil = base.clone();
+        nil.sync_id = Some(Uuid::nil());
+        nil.revision = Some(1);
+        assert!(!nil.is_well_formed());
+
+        let mut zero_revision = base;
+        zero_revision.sync_id = Some(Uuid::from_u128(1));
+        zero_revision.revision = Some(0);
+        assert!(!zero_revision.is_well_formed());
     }
 
     #[test]

@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account_id AS \"account_id!\", request_hash AS \"request_hash?: Vec<u8>\",\n                  source_allocation_id AS \"source_allocation_id?: String\"\n           FROM emi_schedule_revisions WHERE user_id=?1 AND request_id=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "account_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "request_hash?: Vec<u8>",
+        "ordinal": 1,
+        "type_info": "Blob"
+      },
+      {
+        "name": "source_allocation_id?: String",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "f8e11261690a6064fe02fa2b332f99a141f7bf79d46bf4450dbf1e0114f70013"
+}

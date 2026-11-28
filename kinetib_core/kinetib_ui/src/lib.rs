@@ -10,6 +10,9 @@ pub mod presentation;
 
 slint::include_modules!();
 
+/// Low-copy, UI-thread-only Slint models for EMI rows.
+pub mod emi_models;
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_native() -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_multi_thread()

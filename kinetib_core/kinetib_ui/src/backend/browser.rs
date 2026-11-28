@@ -3,6 +3,8 @@
 //! binary messages to the browser.
 
 use super::{connection_should_be_dropped, map_client_error, BackendError, Operation};
+use futures_util::{SinkExt, StreamExt};
+use gloo_net::websocket::{futures::WebSocket, Message};
 use kinetib_ipc_client::{
     client::IpcClient, config::ClientConfig, error::TransportError, transport::PayloadTransport,
     ClientError,
@@ -14,8 +16,6 @@ use kinetib_ipc_protocol::{
     TransactionReceiptData, TransactionRecord, UpdateBudgetRequest, UpdateTransactionRequest,
     FRAME_HEADER_BYTES, MAX_PAYLOAD_BYTES,
 };
-use futures_util::{SinkExt, StreamExt};
-use gloo_net::websocket::{futures::WebSocket, Message};
 use std::{cell::RefCell, future::Future, time::Duration};
 use zeroize::Zeroizing;
 

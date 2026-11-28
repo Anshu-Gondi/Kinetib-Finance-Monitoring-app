@@ -8,15 +8,19 @@ use crate::error::{ClientError, TransportError};
 use crate::timeout::with_timeout;
 use crate::transport::PayloadTransport;
 use kinetib_ipc_protocol::{
-    decode_payload, encode_payload, BudgetPage, BudgetRecord, Command, CreateBudgetRequest,
-    CreateTransactionRequest, DeleteBudgetRequest, DeleteBudgetResult, DeleteTransactionResult,
-    ErrorCode, FeedbackReceipt, FeedbackSubmissionRequest, FieldChange, IdentityProvider,
-    LoginResult, RequestEnvelope, ResponseEnvelope, ResponsePayload, SessionStatus, StorageMode,
-    TransactionPage, TransactionReceiptData, TransactionRecord, UpdateBudgetRequest,
-    UpdateTransactionRequest, IPC_PROTOCOL_VERSION, MAX_PAYLOAD_BYTES, MAX_REQUEST_PAYLOAD_BYTES,
+    decode_payload, encode_payload, BudgetPage, BudgetRecord, CloudDeviceId, Command,
+    ConflictResolution, CreateBudgetRequest, CreateTransactionRequest, DeleteBudgetRequest,
+    DeleteBudgetResult, DeleteTransactionResult, ErrorCode, FeedbackReceipt,
+    FeedbackSubmissionRequest, FieldChange, IdentityProvider, RequestEnvelope, ResponseEnvelope,
+    ResponsePayload, StorageMode, TransactionPage, TransactionReceiptData, TransactionRecord,
+    UpdateBudgetRequest, UpdateTransactionRequest, IPC_PROTOCOL_VERSION, MAX_PAYLOAD_BYTES,
+    MAX_REQUEST_PAYLOAD_BYTES,
 };
 use std::time::Duration;
 use zeroize::{Zeroize, Zeroizing};
+
+mod auth;
+mod cloud_sync;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionMetadata {
@@ -30,7 +34,9 @@ pub struct IpcClient<T> {
     config: ClientConfig,
     next_request_id: Option<u64>,
     session_token: Option<Zeroizing<String>>,
+    refresh_token: Option<Zeroizing<String>>,
     session_metadata: Option<SessionMetadata>,
+    registered_device_id: Option<CloudDeviceId>,
     unusable: bool,
 }
 
@@ -41,7 +47,9 @@ impl<T: PayloadTransport> IpcClient<T> {
             config,
             next_request_id: Some(1),
             session_token: None,
+            refresh_token: None,
             session_metadata: None,
+            registered_device_id: None,
             unusable: false,
         }
     }
@@ -59,227 +67,9 @@ impl<T: PayloadTransport> IpcClient<T> {
     /// revocation as well. Tokens should not be persisted in ordinary UI settings.
     pub fn clear_local_session(&mut self) {
         self.session_token = None;
+        self.refresh_token = None;
         self.session_metadata = None;
-    }
-
-    /// Legacy login method retained for compatibility with the current kernel.
-    /// New UI pages should call `sign_in` with an explicit storage choice.
-    pub async fn login(&mut self, email: &str, password: &str) -> Result<(), ClientError> {
-        self.clear_local_session();
-        let response = self
-            .round_trip(
-                Command::Login {
-                    email: email.to_owned(),
-                    password: password.to_owned(),
-                },
-                None,
-            )
-            .await?;
-
-        match response {
-            ResponsePayload::Login(LoginResult { session_token }) => {
-                if session_token.is_empty() {
-                    self.unusable = true;
-                    return Err(ClientError::MalformedResponse);
-                }
-                self.session_token = Some(Zeroizing::new(session_token));
-                Ok(())
-            }
-            mut other => {
-                zeroize_payload(&mut other);
-                self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
-            }
-        }
-    }
-
-    /// Create an email/password account using an explicit storage policy.
-    /// `LocalOnly` must be implemented by the kernel as a local-store-only path.
-    pub async fn sign_up(
-        &mut self,
-        email: &str,
-        password: &str,
-        storage_mode: StorageMode,
-    ) -> Result<(), ClientError> {
-        self.authenticate(
-            Command::SignUp {
-                email: email.to_owned(),
-                password: password.to_owned(),
-                storage_mode,
-            },
-            storage_mode,
-            IdentityProvider::EmailPassword,
-        )
-        .await
-    }
-
-    /// Sign in with email/password in the explicitly selected storage scope.
-    pub async fn sign_in(
-        &mut self,
-        email: &str,
-        password: &str,
-        storage_mode: StorageMode,
-    ) -> Result<(), ClientError> {
-        self.authenticate(
-            Command::LoginWithStorage {
-                email: email.to_owned(),
-                password: password.to_owned(),
-                storage_mode,
-            },
-            storage_mode,
-            IdentityProvider::EmailPassword,
-        )
-        .await
-    }
-
-    /// Register or link an account using a Google ID token. The kernel must
-    /// verify signature, issuer, audience, and expiry and enforce signup policy.
-    /// This client must never contain a Google client secret.
-    pub async fn sign_up_with_google(
-        &mut self,
-        id_token: &str,
-        storage_mode: StorageMode,
-    ) -> Result<(), ClientError> {
-        self.authenticate(
-            Command::GoogleSignUp {
-                id_token: id_token.to_owned(),
-                storage_mode,
-            },
-            storage_mode,
-            IdentityProvider::Google,
-        )
-        .await
-    }
-
-    /// Authenticate using a Google ID token obtained by the platform identity
-    /// adapter. The kernel must verify signature, issuer, audience, and expiry.
-    /// This client must never contain a Google client secret.
-    pub async fn sign_in_with_google(
-        &mut self,
-        id_token: &str,
-        storage_mode: StorageMode,
-    ) -> Result<(), ClientError> {
-        self.authenticate(
-            Command::GoogleSignIn {
-                id_token: id_token.to_owned(),
-                storage_mode,
-            },
-            storage_mode,
-            IdentityProvider::Google,
-        )
-        .await
-    }
-
-    async fn authenticate(
-        &mut self,
-        command: Command,
-        expected_mode: StorageMode,
-        expected_provider: IdentityProvider,
-    ) -> Result<(), ClientError> {
-        // Never keep the previous user's token after a failed account switch.
-        self.clear_local_session();
-
-        let response = self.round_trip(command, None).await?;
-        match response {
-            ResponsePayload::Authenticated(mut session) => {
-                if session.session_token.is_empty() {
-                    session.session_token.zeroize();
-                    self.unusable = true;
-                    return Err(ClientError::MalformedResponse);
-                }
-                if session.storage_mode != expected_mode || session.provider != expected_provider {
-                    session.session_token.zeroize();
-                    self.unusable = true;
-                    return Err(ClientError::SessionModeMismatch);
-                }
-
-                self.session_metadata = Some(SessionMetadata {
-                    storage_mode: session.storage_mode,
-                    provider: session.provider,
-                    expires_at_unix_seconds: session.expires_at_unix_seconds,
-                });
-                self.session_token = Some(Zeroizing::new(session.session_token));
-                Ok(())
-            }
-            mut other => {
-                zeroize_payload(&mut other);
-                self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
-            }
-        }
-    }
-
-    /// Validate the current session with the kernel instead of trusting local state.
-    pub async fn check_session(&mut self) -> Result<SessionStatus, ClientError> {
-        let token = self
-            .session_token
-            .as_ref()
-            .ok_or(ClientError::NotAuthenticated)?
-            .as_str()
-            .to_owned();
-
-        let response = self.round_trip(Command::CheckSession, Some(token)).await;
-        let payload = match response {
-            Ok(payload) => payload,
-            Err(error) => {
-                if matches!(error, ClientError::Remote(ErrorCode::Unauthenticated)) {
-                    self.clear_local_session();
-                }
-                return Err(error);
-            }
-        };
-
-        match payload {
-            ResponsePayload::SessionStatus(status) if status.is_well_formed() => {
-                if status.authenticated {
-                    if let (Some(storage_mode), Some(provider)) =
-                        (status.storage_mode, status.provider)
-                    {
-                        self.session_metadata = Some(SessionMetadata {
-                            storage_mode,
-                            provider,
-                            expires_at_unix_seconds: status.expires_at_unix_seconds,
-                        });
-                    } else {
-                        self.clear_local_session();
-                        self.unusable = true;
-                        return Err(ClientError::MalformedResponse);
-                    }
-                } else {
-                    self.clear_local_session();
-                }
-                Ok(status)
-            }
-            mut other => {
-                zeroize_payload(&mut other);
-                self.clear_local_session();
-                self.unusable = true;
-                Err(ClientError::MalformedResponse)
-            }
-        }
-    }
-
-    /// Request server-side revocation. The local bearer token is erased whether
-    /// the remote operation succeeds or fails, preventing accidental reuse.
-    pub async fn logout(&mut self) -> Result<bool, ClientError> {
-        let token = self
-            .session_token
-            .as_ref()
-            .ok_or(ClientError::NotAuthenticated)?
-            .as_str()
-            .to_owned();
-
-        let response = self.round_trip(Command::Logout, Some(token)).await;
-        self.clear_local_session();
-
-        match response? {
-            ResponsePayload::LoggedOut(result) => Ok(result.revoked),
-            mut other => {
-                zeroize_payload(&mut other);
-                self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
-            }
-        }
+        self.registered_device_id = None;
     }
 
     pub async fn list_transactions(
@@ -307,11 +97,23 @@ impl<T: PayloadTransport> IpcClient<T> {
             }
         };
         match payload {
-            ResponsePayload::Transactions(page) => Ok(page),
+            ResponsePayload::Transactions(page)
+                if page.is_well_formed()
+                    && page.items.iter().all(|record| {
+                        self.response_sync_identity_matches_scope(record.sync_id.is_some())
+                    }) =>
+            {
+                Ok(page)
+            }
             mut other => {
+                let malformed = matches!(&other, ResponsePayload::Transactions(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
+                Err(if malformed {
+                    ClientError::MalformedResponse
+                } else {
+                    ClientError::UnexpectedResponse
+                })
             }
         }
     }
@@ -327,11 +129,21 @@ impl<T: PayloadTransport> IpcClient<T> {
             .await;
         let payload = self.clear_session_on_auth_failure(response)?;
         match payload {
-            ResponsePayload::TransactionCreated(record) => Ok(record),
+            ResponsePayload::TransactionCreated(record)
+                if record.is_well_formed()
+                    && self.response_sync_identity_matches_scope(record.sync_id.is_some()) =>
+            {
+                Ok(record)
+            }
             mut other => {
+                let malformed = matches!(&other, ResponsePayload::TransactionCreated(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
+                Err(if malformed {
+                    ClientError::MalformedResponse
+                } else {
+                    ClientError::UnexpectedResponse
+                })
             }
         }
     }
@@ -348,11 +160,21 @@ impl<T: PayloadTransport> IpcClient<T> {
             .await;
         let payload = self.clear_session_on_auth_failure(response)?;
         match payload {
-            ResponsePayload::TransactionUpdated(record) => Ok(record),
+            ResponsePayload::TransactionUpdated(record)
+                if record.is_well_formed()
+                    && self.response_sync_identity_matches_scope(record.sync_id.is_some()) =>
+            {
+                Ok(record)
+            }
             mut other => {
+                let malformed = matches!(&other, ResponsePayload::TransactionUpdated(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
+                Err(if malformed {
+                    ClientError::MalformedResponse
+                } else {
+                    ClientError::UnexpectedResponse
+                })
             }
         }
     }
@@ -407,11 +229,23 @@ impl<T: PayloadTransport> IpcClient<T> {
         let response = self.round_trip(Command::ListBudgets, Some(token)).await;
         let payload = self.clear_session_on_auth_failure(response)?;
         match payload {
-            ResponsePayload::Budgets(page) => Ok(page),
+            ResponsePayload::Budgets(page)
+                if page.is_well_formed()
+                    && page.items.iter().all(|record| {
+                        self.response_sync_identity_matches_scope(record.sync_id.is_some())
+                    }) =>
+            {
+                Ok(page)
+            }
             mut other => {
+                let malformed = matches!(&other, ResponsePayload::Budgets(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
+                Err(if malformed {
+                    ClientError::MalformedResponse
+                } else {
+                    ClientError::UnexpectedResponse
+                })
             }
         }
     }
@@ -428,11 +262,21 @@ impl<T: PayloadTransport> IpcClient<T> {
             .await;
         let payload = self.clear_session_on_auth_failure(response)?;
         match payload {
-            ResponsePayload::BudgetCreated(record) => Ok(record),
+            ResponsePayload::BudgetCreated(record)
+                if record.is_well_formed()
+                    && self.response_sync_identity_matches_scope(record.sync_id.is_some()) =>
+            {
+                Ok(record)
+            }
             mut other => {
+                let malformed = matches!(&other, ResponsePayload::BudgetCreated(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
+                Err(if malformed {
+                    ClientError::MalformedResponse
+                } else {
+                    ClientError::UnexpectedResponse
+                })
             }
         }
     }
@@ -448,11 +292,21 @@ impl<T: PayloadTransport> IpcClient<T> {
             .await;
         let payload = self.clear_session_on_auth_failure(response)?;
         match payload {
-            ResponsePayload::BudgetUpdated(record) => Ok(record),
+            ResponsePayload::BudgetUpdated(record)
+                if record.is_well_formed()
+                    && self.response_sync_identity_matches_scope(record.sync_id.is_some()) =>
+            {
+                Ok(record)
+            }
             mut other => {
+                let malformed = matches!(&other, ResponsePayload::BudgetUpdated(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
-                Err(ClientError::UnexpectedResponse)
+                Err(if malformed {
+                    ClientError::MalformedResponse
+                } else {
+                    ClientError::UnexpectedResponse
+                })
             }
         }
     }
@@ -499,6 +353,17 @@ impl<T: PayloadTransport> IpcClient<T> {
                 self.unusable = true;
                 Err(ClientError::UnexpectedResponse)
             }
+        }
+    }
+
+    fn response_sync_identity_matches_scope(&self, has_sync_identity: bool) -> bool {
+        match self.session_metadata {
+            Some(metadata) if metadata.storage_mode == StorageMode::CloudSync => has_sync_identity,
+            Some(metadata) if metadata.storage_mode == StorageMode::LocalOnly => !has_sync_identity,
+            // Legacy in-memory sessions do not carry a declared storage scope.
+            // The record-level UUID/revision pair is still validated separately.
+            None => true,
+            Some(_) => false,
         }
     }
 
@@ -639,20 +504,38 @@ fn map_transport_error(error: TransportError) -> ClientError {
 }
 
 fn zeroize_request(request: &mut RequestEnvelope) {
+    if let Some(session_token) = request.session_token.as_mut() {
+        session_token.zeroize();
+    }
     match &mut request.command {
         Command::Login { email, password }
-        | Command::SignUp {
-            email, password, ..
-        }
         | Command::LoginWithStorage {
             email, password, ..
         } => {
             email.zeroize();
             password.zeroize();
         }
-        Command::GoogleSignIn { id_token, .. } | Command::GoogleSignUp { id_token, .. } => {
-            id_token.zeroize()
+        Command::SignUp {
+            display_name,
+            email,
+            password,
+            ..
+        } => {
+            display_name.zeroize();
+            email.zeroize();
+            password.zeroize();
         }
+        Command::GoogleSignIn {
+            id_token, nonce, ..
+        }
+        | Command::GoogleSignUp {
+            id_token, nonce, ..
+        }
+        | Command::LinkGoogleIdentity { id_token, nonce } => {
+            id_token.zeroize();
+            nonce.zeroize();
+        }
+        Command::RefreshSession { refresh_token } => refresh_token.zeroize(),
         Command::CreateTransaction { transaction } => {
             transaction.name.zeroize();
             transaction.price.zeroize();
@@ -707,10 +590,26 @@ fn zeroize_request(request: &mut RequestEnvelope) {
                 diagnostics.locale.zeroize();
             }
         }
+        Command::RegisterCloudDevice { registration } => {
+            registration.display_name.zeroize();
+        }
+        Command::PushSyncOperations { operations } => operations.clear(),
+        Command::ResolveSyncConflict { resolution, .. } => {
+            *resolution = ConflictResolution::AcceptCloud;
+        }
         Command::Logout
         | Command::CheckSession
+        | Command::BeginGoogleAuthentication
+        | Command::RevokeCloudDevice { .. }
         | Command::ListTransactions { .. }
-        | Command::ListBudgets => {}
+        | Command::ListBudgets
+        | Command::GetFeedbackStatus { .. }
+        | Command::GetCloudStatus
+        | Command::BeginSynchronization { .. }
+        | Command::PullSyncChanges { .. }
+        | Command::AcknowledgeSyncCursor { .. }
+        | Command::GetSyncOperationResult { .. }
+        | Command::SwitchToLocalOnly => {}
     }
     if let Some(token) = request.session_token.as_mut() {
         token.zeroize();
@@ -747,6 +646,8 @@ fn zeroize_change_bool(change: &mut FieldChange<bool>) {
 
 fn zeroize_record(record: &mut TransactionRecord) {
     record.id.zeroize();
+    record.sync_id = None;
+    record.revision = None;
     record.name.zeroize();
     record.price.zeroize();
     record.description.zeroize();
@@ -761,6 +662,7 @@ fn zeroize_record(record: &mut TransactionRecord) {
 
 fn zeroize_budget_record(record: &mut BudgetRecord) {
     record.id.zeroize();
+    record.sync_id = None;
     record.category.zeroize();
     record.amount_minor_units.zeroize();
     record.spent_minor_units.zeroize();
@@ -777,10 +679,32 @@ fn zeroize_budget_record(record: &mut BudgetRecord) {
 fn zeroize_payload(payload: &mut ResponsePayload) {
     match payload {
         ResponsePayload::Login(login) => login.session_token.zeroize(),
-        ResponsePayload::Authenticated(session) => session.session_token.zeroize(),
-        ResponsePayload::SessionStatus(_)
+        ResponsePayload::Authenticated(session) => {
+            session.session_token.zeroize();
+            if let Some(refresh_token) = session.refresh_token.as_mut() {
+                refresh_token.zeroize();
+            }
+        }
+        ResponsePayload::GoogleAuthChallenge(challenge) => challenge.nonce.zeroize(),
+        ResponsePayload::CloudDeviceRevoked(_)
+        | ResponsePayload::GoogleIdentityLinked
+        | ResponsePayload::SessionStatus(_)
         | ResponsePayload::FeedbackSubmitted(_)
+        | ResponsePayload::FeedbackStatus(_)
+        | ResponsePayload::CloudDeviceRegistered(_)
+        | ResponsePayload::SynchronizationReady(_)
+        | ResponsePayload::SyncCursorAcknowledged(_)
+        | ResponsePayload::LocalOnlyTransitioned(_)
         | ResponsePayload::LoggedOut(_) => {}
+        ResponsePayload::CloudStatus(status) => {
+            if let Some(device) = status.device.as_mut() {
+                device.display_name.zeroize();
+            }
+        }
+        ResponsePayload::SyncOperationsProcessed(results) => results.results.clear(),
+        ResponsePayload::SyncChanges(page) => page.changes.clear(),
+        ResponsePayload::SyncOperationStatus(status) => status.result = None,
+        ResponsePayload::SyncConflictResolved(result) => result.replacement_result = None,
         ResponsePayload::Transactions(page) => {
             page.page.zeroize();
             page.page_size.zeroize();

@@ -3,7 +3,9 @@
 use crate::config::KernelConfig;
 use crate::handlers::feedback::FeedbackRateLimiter;
 use crate::observability::metrics::Metrics;
+use crate::oidc::{GoogleAuthChallengeStore, GoogleOidcVerifier};
 use crate::sessions::{SessionStore, SessionStoreError};
+use kinetib_cloud_domain::CloudDeviceId;
 use kinetib_db::DbContext;
 use kinetib_db_local::LocalDbContext;
 use sha2::{Digest, Sha256};
@@ -81,9 +83,14 @@ pub struct KernelState {
     /// no DATABASE_URL and no connection to Supabase.
     pub db: Option<DbContext>,
     pub local_db: LocalDbContext,
-    /// False until the complete additive CloudSync migration set has succeeded.
-    pub cloud_recurring_schema_ready: Arc<AtomicBool>,
+    /// False until the required deployed CloudSync schema has been verified.
+    pub cloud_schema_ready: Arc<AtomicBool>,
     pub sessions: SessionStore,
+    /// Stable identity persisted by the local SQLite installation profile.
+    pub device_id: CloudDeviceId,
+    /// Absent when Google OIDC is not configured; commands fail closed.
+    pub google_oidc: Option<GoogleOidcVerifier>,
+    pub google_challenges: GoogleAuthChallengeStore,
     pub login_rate_limiter: LoginRateLimiter,
     pub feedback_rate_limiter: FeedbackRateLimiter,
     pub metrics: Arc<Metrics>,
@@ -97,10 +104,15 @@ impl KernelState {
         metrics: Arc<Metrics>,
     ) -> Result<Arc<Self>, SessionStoreError> {
         let sessions = SessionStore::new(config.max_sessions, config.session_ttl)?;
+        let device_id = CloudDeviceId::from_uuid(local_db.installation_device_id());
+        let google_oidc = config.google_client_id.clone().map(GoogleOidcVerifier::new);
         Ok(Arc::new(Self {
             db,
             local_db,
-            cloud_recurring_schema_ready: Arc::new(AtomicBool::new(false)),
+            device_id,
+            google_oidc,
+            google_challenges: GoogleAuthChallengeStore::default(),
+            cloud_schema_ready: Arc::new(AtomicBool::new(false)),
             sessions,
             login_rate_limiter: LoginRateLimiter::new(
                 config.login_attempts_per_window,

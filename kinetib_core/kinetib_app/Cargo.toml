@@ -17,3 +17,9 @@ bcrypt = "0.15"
 thiserror.workspace = true
 tokio.workspace = true
 futures-util.workspace = true
+uuid = { version = "1", features = ["serde", "v4"] }
+zeroize = "1.8"
+sha2 = "0.10"
+
+[dependencies.kinetib_finance]
+path = "../kinetib_finance"

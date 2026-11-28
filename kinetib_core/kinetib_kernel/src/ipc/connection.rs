@@ -13,6 +13,7 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::net::UnixStream;
 use tokio::time::timeout;
+use zeroize::{Zeroize, Zeroizing};
 
 const FRAME_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -38,8 +39,11 @@ pub async fn serve_connection(
         let Some(payload) = payload else {
             return Ok(());
         };
+        // Frames can contain passwords, bearer tokens, Google ID tokens and
+        // financial payloads. Clear the serialized bytes on every exit path.
+        let payload = Zeroizing::new(payload);
 
-        let request: RequestEnvelope = match decode_payload(&payload) {
+        let request: RequestEnvelope = match decode_payload(payload.as_slice()) {
             Ok(request) => request,
             Err(error) => {
                 metrics.frame_rejected();
@@ -52,8 +56,10 @@ pub async fn serve_connection(
         drop(payload);
 
         metrics.request_received();
-        let response = dispatch(&state, request).await;
-        let encoded = match encode_payload(&response) {
+        let mut response = dispatch(&state, request).await;
+        let encoded_result = encode_payload(&response);
+        zeroize_sensitive_response(&mut response);
+        let encoded = match encoded_result {
             Ok(encoded) => encoded,
             Err(CodecError::PayloadTooLarge) => {
                 // Never attempt to send an oversized response. Fall back to a
@@ -70,7 +76,35 @@ pub async fn serve_connection(
             }
             Err(error) => return Err(ConnectionError::Encoding(error)),
         };
-        write_payload(&mut stream, &encoded).await?;
+        let encoded = Zeroizing::new(encoded);
+        write_payload(&mut stream, encoded.as_slice()).await?;
         metrics.response_sent();
+    }
+}
+
+/// Clear secrets and user-provided device labels after response serialization.
+/// The serialized frame is separately held in a zeroizing allocation.
+fn zeroize_sensitive_response(response: &mut ResponseEnvelope) {
+    if let Ok(payload) = &mut response.result {
+        match payload {
+            kinetib_ipc_protocol::ResponsePayload::Login(login) => {
+                login.session_token.zeroize();
+            }
+            kinetib_ipc_protocol::ResponsePayload::Authenticated(session) => {
+                session.session_token.zeroize();
+                if let Some(refresh_token) = session.refresh_token.as_mut() {
+                    refresh_token.zeroize();
+                }
+            }
+            kinetib_ipc_protocol::ResponsePayload::GoogleAuthChallenge(challenge) => {
+                challenge.nonce.zeroize();
+            }
+            kinetib_ipc_protocol::ResponsePayload::CloudStatus(status) => {
+                if let Some(device) = status.device.as_mut() {
+                    device.display_name.zeroize();
+                }
+            }
+            _ => {}
+        }
     }
 }

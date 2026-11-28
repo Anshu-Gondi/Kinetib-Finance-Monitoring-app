@@ -8,13 +8,22 @@
 //! - Version 2 adds typed transaction CRUD/receipt-metadata commands and the
 //!   `has_more` page field.
 //! - Version 3 adds budget CRUD commands and budget response DTOs.
-//! - Version 4 adds authenticated feedback submission and receipt DTOs. Older
-//!   clients cannot safely deserialize the new response variant.
+//! - Version 4 adds authenticated feedback submission and receipt DTOs.
+//! - Version 5 adds cloud-device, feedback-status and synchronization commands.
+//!   Older clients cannot safely deserialize the new response variants.
+//! - Version 6 adds display-name registration, Google nonce challenges, identity
+//!   linking, persistent refresh sessions and per-device revocation.
+//! - Version 7 adds optional synchronized record UUIDs and transaction revisions
+//!   to financial response DTOs. Older peers are rejected because response DTOs
+//!   deny unknown fields.
+//! - Version 8 adds required EMI-aware budget response fields for planned
+//!   commitments, committed totals and committed utilization. Older version-7
+//!   peers cannot safely deserialize these fields; version-8 readers require them.
 //! - Unknown versions are rejected.
 //! - Backward compatibility must be introduced explicitly and tested.
 
 /// Current IPC protocol version.
-pub const IPC_PROTOCOL_VERSION: u16 = 4;
+pub const IPC_PROTOCOL_VERSION: u16 = 8;
 
 /// Returns whether this implementation accepts the supplied protocol version.
 ///
@@ -37,6 +46,11 @@ mod tests {
     #[test]
     fn rejects_older_unsupported_version() {
         assert!(!is_supported_protocol_version(0));
+    }
+
+    #[test]
+    fn rejects_previous_v6_version() {
+        assert!(!is_supported_protocol_version(6));
     }
 
     #[test]

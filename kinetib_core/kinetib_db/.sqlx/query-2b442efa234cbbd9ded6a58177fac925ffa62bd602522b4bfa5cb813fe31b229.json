@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1\n               FROM public.emi_payment_allocations p\n               JOIN public.emi_installments i\n                 ON i.user_id = p.user_id AND i.id = p.installment_id\n               WHERE i.user_id = $1 AND i.account_id = $2\n                 AND i.schedule_revision = $3 AND i.installment_number >= $4\n                 AND i.is_active = TRUE\n           ) AS \"has_allocations!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_allocations!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2b442efa234cbbd9ded6a58177fac925ffa62bd602522b4bfa5cb813fe31b229"
+}

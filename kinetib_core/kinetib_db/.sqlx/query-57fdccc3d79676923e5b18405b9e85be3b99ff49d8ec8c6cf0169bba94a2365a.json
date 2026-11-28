@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id,\n            sync_id,\n            revision,\n            CASE WHEN COALESCE(octet_length(name) <= 128, FALSE) THEN name ELSE NULL END AS \"name?\",\n            COALESCE(octet_length(name) <= 128, FALSE) AS \"name_within_limit!\",\n            price,\n            CASE WHEN COALESCE(octet_length(description) <= 512, FALSE) THEN description ELSE NULL END AS \"description?\",\n            COALESCE(octet_length(description) <= 512, FALSE) AS \"description_within_limit!\",\n            datetime AS datetime_unix_seconds,\n            CASE WHEN COALESCE(octet_length(category) <= 64, FALSE) THEN category ELSE NULL END AS \"category?\",\n            COALESCE(octet_length(category) <= 64, FALSE) AS \"category_within_limit!\",\n            is_recurring,\n            recurring_frequency::text AS \"recurring_frequency?\",\n            CASE WHEN receipt_url IS NULL OR octet_length(receipt_url) <= 512 THEN receipt_url ELSE NULL END AS \"receipt_url?\",\n            COALESCE(receipt_url IS NULL OR octet_length(receipt_url) <= 512, FALSE) AS \"receipt_url_within_limit!\"\n        FROM transactions\n        WHERE user_id = $1\n        ORDER BY datetime DESC, id DESC\n        LIMIT $2 OFFSET $3\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "sync_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "revision",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "name?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "name_within_limit!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "price",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 6,
+        "name": "description?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "description_within_limit!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 8,
+        "name": "datetime_unix_seconds",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 9,
+        "name": "category?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "category_within_limit!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 11,
+        "name": "is_recurring",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "recurring_frequency?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "receipt_url?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "receipt_url_within_limit!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      null,
+      null,
+      false,
+      null,
+      null,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "57fdccc3d79676923e5b18405b9e85be3b99ff49d8ec8c6cf0169bba94a2365a"
+}

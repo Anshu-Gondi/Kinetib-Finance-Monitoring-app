@@ -1,3 +1,9 @@
+mod financial_health;
+pub use financial_health::{
+    financial_health_score, goal_projection, goal_projection_from_explicit_values,
+    spending_patterns,
+};
+
 use sqlx::{postgres::PgRow, PgPool, Row};
 use std::collections::HashMap;
 use time::format_description::well_known::Rfc3339;
@@ -17,8 +23,8 @@ use kinetib_db::models::{
 use crate::analytics_aggregator::{
     aggregate_by_category, aggregate_by_day, aggregate_by_interval, aggregate_trend,
     budget_burn_rate, budget_utilization, cashflow_forecast as rust_cashflow_forecast,
-    category_drift, detect_anomalies, emi_monthly_pressure, emi_survivability_score, find_min_max,
-    income_stability, net_worth_analysis, predict_budget_breach, recurring_impact, savings_metrics,
+    category_drift, detect_anomalies, find_min_max, income_stability, predict_budget_breach,
+    recurring_impact, savings_metrics,
 };
 
 // ---------------- HELPER UTILITIES ----------------
@@ -408,57 +414,16 @@ pub async fn trend_summary(
 }
 
 // ---------------- EMI PRESSURE ----------------
-pub async fn emi_pressure(pool: &PgPool, user_id: i64) -> Result<EmiPressureResult, sqlx::Error> {
-    let emi_rows = sqlx::query(
-        r#"
-        SELECT datetime, ABS(price) as emi_amount
-        FROM transactions
-        WHERE user_id = $1 AND is_recurring = true AND price < 0
-        "#,
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?;
-
-    let mut dates = Vec::with_capacity(emi_rows.len());
-    let mut principals = Vec::with_capacity(emi_rows.len());
-    let mut rates = Vec::with_capacity(emi_rows.len());
-    let mut tenures = Vec::with_capacity(emi_rows.len());
-
-    for r in &emi_rows {
-        let dt = get_datetime_from_row(r, "datetime");
-        let emi_amount: f64 = r.get("emi_amount");
-
-        dates.push(format_rfc3339(dt));
-        principals.push(emi_amount);
-        rates.push(0.0);
-        tenures.push(12);
-    }
-
-    let monthly_breakdown = emi_monthly_pressure(dates, principals, rates, tenures);
-    let total_emi: f64 = monthly_breakdown.iter().map(|(_, v)| v).sum();
-
-    let income_row = sqlx::query(
-        r#"SELECT COALESCE(SUM(price), 0.0) as total_inc FROM transactions WHERE user_id = $1 AND price > 0"#,
-    )
-    .bind(user_id)
-    .fetch_one(pool)
-    .await?;
-
-    let monthly_income: f64 = income_row.get("total_inc");
-    let (score, label) = emi_survivability_score(monthly_income, total_emi);
-    let emi_ratio = if monthly_income > 0.0 {
-        total_emi / monthly_income
-    } else {
-        0.0
-    };
-
-    Ok(EmiPressureResult {
-        monthly_emi: safe_float(total_emi, 0.0),
-        emi_ratio: safe_float(emi_ratio, 0.0),
-        survivability_score: score as f64,
-        risk_level: label,
-    })
+/// Legacy database inference is intentionally disabled.
+///
+/// Negative recurring transactions are not proof of a loan, and the database
+/// transaction history does not contain the user's declared rate, principal,
+/// term or interest method. Use `kinetib_finance::emi_insights::assess_emi_impact`
+/// with manually entered loan terms and a consent-filtered household snapshot.
+pub async fn emi_pressure(_pool: &PgPool, _user_id: i64) -> Result<EmiPressureResult, sqlx::Error> {
+    Err(sqlx::Error::Protocol(
+        "EMI analytics requires an explicitly entered loan record; recurring transactions are not sufficient evidence".into(),
+    ))
 }
 
 // ---------------- CASHFLOW FORECAST ----------------
@@ -824,25 +789,28 @@ pub async fn burn_rate_analysis(
     .fetch_optional(pool)
     .await?;
 
-    let budget = match budget_opt {
-        Some(b) => b,
-        None => {
-            return Ok(BurnRateResult {
-                daily_burn_rate: 0.0,
-                days_until_exhaustion: 0,
-                days_elapsed: 0,
-            });
-        }
-    };
-
-    let start =
-        get_opt_datetime_from_row(&budget, "start_date").unwrap_or_else(OffsetDateTime::now_utc);
+    let budget = budget_opt.ok_or_else(|| {
+        sqlx::Error::Protocol(
+            "burn-rate analysis is unavailable without an explicit overall budget".into(),
+        )
+    })?;
+    let start = get_opt_datetime_from_row(&budget, "start_date").ok_or_else(|| {
+        sqlx::Error::Protocol(
+            "burn-rate analysis is unavailable without a budget start date".into(),
+        )
+    })?;
     let amount = budget.get::<f64, _>("amount");
+    if !amount.is_finite() || amount <= 0.0 {
+        return Err(sqlx::Error::Protocol(
+            "burn-rate analysis requires a positive finite budget amount".into(),
+        ));
+    }
 
     let tx_rows = sqlx::query(
         r#"
         SELECT price FROM transactions
         WHERE user_id = $1
+          AND price < 0
           AND (CASE WHEN datetime > 10000000000 THEN datetime / 1000 ELSE datetime END) >= $2
         "#,
     )
@@ -851,6 +819,11 @@ pub async fn burn_rate_analysis(
     .fetch_all(pool)
     .await?;
 
+    if tx_rows.is_empty() {
+        return Err(sqlx::Error::Protocol(
+            "burn-rate analysis is unavailable without expense observations".into(),
+        ));
+    }
     let prices: Vec<f64> = tx_rows
         .into_iter()
         .map(|r| r.get::<f64, _>("price"))
@@ -873,12 +846,33 @@ pub async fn income_stability_analysis(
     pool: &PgPool,
     user_id: i64,
 ) -> Result<IncomeStabilityResult, sqlx::Error> {
-    let rows = sqlx::query(r#"SELECT price FROM transactions WHERE user_id = $1 AND price > 0"#)
-        .bind(user_id)
-        .fetch_all(pool)
-        .await?;
+    let rows = sqlx::query(
+        r#"SELECT
+               DATE_TRUNC(
+                   'month',
+                   TO_TIMESTAMP(
+                       (CASE WHEN datetime > 10000000000 THEN datetime / 1000 ELSE datetime END)::double precision
+                   )
+               ) AS month,
+               SUM(price) AS monthly_income
+           FROM transactions
+           WHERE user_id = $1 AND price > 0
+           GROUP BY 1
+           ORDER BY 1"#,
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
 
-    let incomes: Vec<f64> = rows.into_iter().map(|r| r.get::<f64, _>("price")).collect();
+    if rows.len() < 3 {
+        return Err(sqlx::Error::Protocol(
+            "income stability requires at least three monthly income observations".into(),
+        ));
+    }
+    let incomes: Vec<f64> = rows
+        .into_iter()
+        .map(|r| r.get::<f64, _>("monthly_income"))
+        .collect();
     let (volatility, predictability) = income_stability(incomes);
 
     Ok(IncomeStabilityResult {
@@ -892,23 +886,37 @@ pub async fn savings_optimization_analysis(
     pool: &PgPool,
     user_id: i64,
 ) -> Result<SavingsOptimizationResult, sqlx::Error> {
-    let rows = sqlx::query(r#"SELECT price FROM transactions WHERE user_id = $1"#)
-        .bind(user_id)
-        .fetch_all(pool)
-        .await?;
+    let row = sqlx::query(
+        r#"SELECT
+               COALESCE(SUM(price) FILTER (WHERE price > 0), 0.0) AS total_income,
+               COALESCE(SUM(ABS(price)) FILTER (WHERE price < 0), 0.0) AS total_expenses,
+               COUNT(DISTINCT DATE_TRUNC(
+                   'month',
+                   TO_TIMESTAMP(
+                       (CASE WHEN datetime > 10000000000 THEN datetime / 1000 ELSE datetime END)::double precision
+                   )
+               )) AS observed_months
+           FROM transactions
+           WHERE user_id = $1"#,
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
 
-    let mut income = 0.0;
-    let mut expenses = 0.0;
+    let income: f64 = row.get("total_income");
+    let expenses: f64 = row.get("total_expenses");
+    let observed_months: i64 = row.get("observed_months");
 
-    for r in rows {
-        let price: f64 = r.get("price");
-        if price > 0.0 {
-            income += price;
-        } else {
-            expenses += price.abs();
-        }
+    if observed_months < 3 {
+        return Err(sqlx::Error::Protocol(
+            "savings analysis requires at least three months of transaction observations".into(),
+        ));
     }
-
+    if income <= 0.0 || !income.is_finite() || !expenses.is_finite() {
+        return Err(sqlx::Error::Protocol(
+            "savings analysis is unavailable without positive income observations".into(),
+        ));
+    }
     let (rate, score) = savings_metrics(income, expenses);
     Ok(SavingsOptimizationResult {
         saving_rate_percent: safe_float(rate, 0.0),
@@ -918,141 +926,13 @@ pub async fn savings_optimization_analysis(
 
 // ---------------- NET WORTH ANALYSIS ----------------
 pub async fn net_worth_analysis_service(
-    pool: &PgPool,
-    user_id: i64,
+    _pool: &PgPool,
+    _user_id: i64,
 ) -> Result<NetWorthResult, sqlx::Error> {
-    let rows = sqlx::query(r#"SELECT price FROM transactions WHERE user_id = $1"#)
-        .bind(user_id)
-        .fetch_all(pool)
-        .await?;
-
-    let mut assets = Vec::new();
-    let mut liabilities = Vec::new();
-
-    for r in rows {
-        let price: f64 = r.get("price");
-        if price > 0.0 {
-            assets.push(price);
-        } else {
-            liabilities.push(price.abs());
-        }
-    }
-
-    let (total_assets, total_liabilities, net_worth) = net_worth_analysis(assets, liabilities);
-    Ok(NetWorthResult {
-        total_assets,
-        total_liabilities,
-        net_worth,
-    })
-}
-
-// ---------------- FINANCIAL HEALTH SCORE ----------------
-pub async fn financial_health_score(
-    pool: &PgPool,
-    user_id: i64,
-) -> Result<FinancialHealthScoreResult, sqlx::Error> {
-    let savings = savings_optimization_analysis(pool, user_id).await?;
-    let stability = income_stability_analysis(pool, user_id).await?;
-
-    let burn_rate = match burn_rate_analysis(pool, user_id).await {
-        Ok(b) => b.daily_burn_rate,
-        Err(_) => 0.0,
-    };
-
-    let volatility_score = (100.0 - stability.income_volatility * 100.0).max(0.0);
-    let burn_score = 100.0 / (1.0 + burn_rate);
-
-    let score = safe_float(
-        savings.saving_rate_percent * 0.4
-            + stability.salary_predictability_score * 0.3
-            + volatility_score * 0.2
-            + burn_score * 0.1,
-        0.0,
-    );
-
-    let risk_level = (if score > 75.0 {
-        "low"
-    } else if score > 50.0 {
-        "medium"
-    } else {
-        "high"
-    })
-    .to_string();
-
-    Ok(FinancialHealthScoreResult {
-        score,
-        savings_rate: savings.saving_rate_percent,
-        income_stability: stability.salary_predictability_score,
-        burn_rate,
-        risk_level,
-    })
-}
-
-// ---------------- SPENDING PATTERNS ----------------
-pub async fn spending_patterns(
-    pool: &PgPool,
-    user_id: i64,
-) -> Result<SpendingPatternResult, sqlx::Error> {
-    let cat_res = category_summary(pool, user_id, None, None, Some("expense"), None, None).await?;
-    let total: f64 = cat_res.data.iter().map(|p| p.total.abs()).sum();
-
-    let patterns = cat_res
-        .data
-        .into_iter()
-        .map(|p| {
-            let percent = if total > 0.0 {
-                (p.total.abs() / total) * 100.0
-            } else {
-                0.0
-            };
-            SpendingPatternPoint {
-                category: p.category,
-                percent: safe_float(percent, 0.0),
-            }
-        })
-        .collect();
-
-    Ok(SpendingPatternResult { patterns })
-}
-
-// ---------------- GOAL PROJECTION ----------------
-pub async fn goal_projection(
-    pool: &PgPool,
-    user_id: i64,
-    target_amount: f64,
-) -> Result<GoalProjectionResult, sqlx::Error> {
-    let rows = sqlx::query(r#"SELECT price FROM transactions WHERE user_id = $1"#)
-        .bind(user_id)
-        .fetch_all(pool)
-        .await?;
-
-    let mut income = 0.0;
-    let mut expenses = 0.0;
-    for r in rows {
-        let price: f64 = r.get("price");
-        if price > 0.0 {
-            income += price;
-        } else {
-            expenses += price.abs();
-        }
-    }
-
-    let monthly_savings = (income - expenses).max(0.0);
-    let nw = net_worth_analysis_service(pool, user_id).await?;
-
-    let months_to_goal = if monthly_savings <= 0.0 {
-        -1.0
-    } else {
-        safe_float(
-            (target_amount - nw.net_worth).max(0.0) / monthly_savings,
-            0.0,
-        )
-    };
-
-    Ok(GoalProjectionResult {
-        current_savings: nw.net_worth,
-        monthly_savings,
-        target_amount,
-        months_to_goal,
-    })
+    // Cash inflows and expenses are flows, not balance-sheet assets and
+    // liabilities. Until Kinetib has explicit user-entered balance records,
+    // deriving net worth from transaction history would be misleading.
+    Err(sqlx::Error::Protocol(
+        "net worth is unavailable without explicit asset and liability balances".into(),
+    ))
 }

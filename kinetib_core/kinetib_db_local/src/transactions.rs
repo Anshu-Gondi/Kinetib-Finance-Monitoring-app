@@ -8,6 +8,7 @@ pub mod recurrence;
 
 use crate::LocalDbContext;
 use sqlx::Error;
+use uuid::Uuid;
 
 // Text lengths are constrained in the SQL projection literals below. Keep those
 // limits synchronized with the IPC protocol field bounds.
@@ -15,6 +16,9 @@ use sqlx::Error;
 #[derive(Debug, Clone)]
 pub struct TransactionRow {
     pub id: i64,
+    /// Stable identity within this LocalOnly profile; never implies CloudSync consent.
+    pub sync_id: Uuid,
+    pub revision: i64,
     pub name: Option<String>,
     pub name_within_limit: bool,
     pub price: f64,
@@ -76,14 +80,21 @@ pub async fn create_transaction(
     user_id: i64,
     transaction: NewTransaction,
 ) -> Result<TransactionRow, Error> {
+    // Generate the profile-local identity before INSERT. SQLite RETURNING does
+    // not include values subsequently changed by AFTER triggers, so relying on
+    // the migration's fallback identity trigger here would return no UUID.
+    let sync_id = Uuid::new_v4();
+    let sync_id_text = sync_id.to_string();
     let row = sqlx::query!(
         r#"
         INSERT INTO transactions
             (user_id, name, price, description, datetime, category, is_recurring,
-             recurring_frequency, receipt_url)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)
+             recurring_frequency, receipt_url, sync_id)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)
         RETURNING
             id AS "id!",
+            sync_id AS "sync_id!: String",
+            revision AS "revision!",
             CASE WHEN length(CAST(name AS BLOB)) <= 128 THEN name ELSE NULL END AS "name?: String",
             (length(CAST(name AS BLOB)) <= 128) AS "name_within_limit!: bool",
             price AS "price!",
@@ -105,12 +116,15 @@ pub async fn create_transaction(
         transaction.category,
         transaction.is_recurring,
         transaction.recurring_frequency,
+        sync_id_text,
     )
     .fetch_one(&db.pool)
     .await?;
 
     Ok(TransactionRow {
         id: row.id,
+        sync_id: Uuid::parse_str(&row.sync_id).map_err(|error| Error::Decode(Box::new(error)))?,
+        revision: row.revision,
         name: row.name,
         name_within_limit: row.name_within_limit,
         price: row.price,
@@ -136,6 +150,8 @@ pub async fn list_transactions(
         r#"
         SELECT
             id AS "id!",
+            sync_id AS "sync_id!: String",
+            revision AS "revision!",
             CASE WHEN COALESCE(length(CAST(name AS BLOB)) <= 128, 0) THEN name ELSE NULL END AS "name?: String",
             COALESCE(length(CAST(name AS BLOB)) <= 128, 0) AS "name_within_limit!: bool",
             price AS "price!",
@@ -160,10 +176,13 @@ pub async fn list_transactions(
     .fetch_all(&db.pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|row| TransactionRow {
+    let mut result = Vec::with_capacity(rows.len());
+    for row in rows {
+        result.push(TransactionRow {
             id: row.id,
+            sync_id: Uuid::parse_str(&row.sync_id)
+                .map_err(|error| Error::Decode(Box::new(error)))?,
+            revision: row.revision,
             name: row.name,
             name_within_limit: row.name_within_limit,
             price: row.price,
@@ -176,8 +195,9 @@ pub async fn list_transactions(
             recurring_frequency: row.recurring_frequency,
             receipt_url: row.receipt_url,
             receipt_url_within_limit: row.receipt_url_within_limit,
-        })
-        .collect())
+        });
+    }
+    Ok(result)
 }
 
 pub async fn update_transaction(
@@ -198,7 +218,8 @@ pub async fn update_transaction(
     let row = sqlx::query!(
         r#"
         UPDATE transactions
-        SET name = CASE WHEN CAST(?1 AS INTEGER) <> 0 THEN CAST(?2 AS TEXT) ELSE name END,
+        SET revision = revision + 1,
+            name = CASE WHEN CAST(?1 AS INTEGER) <> 0 THEN CAST(?2 AS TEXT) ELSE name END,
             price = CASE WHEN CAST(?3 AS INTEGER) <> 0 THEN CAST(?4 AS REAL) ELSE price END,
             description = CASE WHEN CAST(?5 AS INTEGER) <> 0 THEN CAST(?6 AS TEXT) ELSE description END,
             datetime = CASE WHEN CAST(?7 AS INTEGER) <> 0 THEN CAST(?8 AS INTEGER) ELSE datetime END,
@@ -227,6 +248,8 @@ pub async fn update_transaction(
         WHERE id = CAST(?15 AS INTEGER) AND user_id = CAST(?16 AS INTEGER)
         RETURNING
             id AS "id!",
+            sync_id AS "sync_id!: String",
+            revision AS "revision!",
             CASE WHEN length(CAST(name AS BLOB)) <= 128 THEN name ELSE NULL END AS "name?: String",
             (length(CAST(name AS BLOB)) <= 128) AS "name_within_limit!: bool",
             price AS "price!",
@@ -260,21 +283,27 @@ pub async fn update_transaction(
     .fetch_optional(&db.pool)
     .await?;
 
-    Ok(row.map(|row| TransactionRow {
-        id: row.id,
-        name: row.name,
-        name_within_limit: row.name_within_limit,
-        price: row.price,
-        description: row.description,
-        description_within_limit: row.description_within_limit,
-        datetime_unix_seconds: row.datetime_unix_seconds,
-        category: row.category,
-        category_within_limit: row.category_within_limit,
-        is_recurring: row.is_recurring,
-        recurring_frequency: row.recurring_frequency,
-        receipt_url: row.receipt_url,
-        receipt_url_within_limit: row.receipt_url_within_limit,
-    }))
+    match row {
+        Some(row) => Ok(Some(TransactionRow {
+            id: row.id,
+            sync_id: Uuid::parse_str(&row.sync_id)
+                .map_err(|error| Error::Decode(Box::new(error)))?,
+            revision: row.revision,
+            name: row.name,
+            name_within_limit: row.name_within_limit,
+            price: row.price,
+            description: row.description,
+            description_within_limit: row.description_within_limit,
+            datetime_unix_seconds: row.datetime_unix_seconds,
+            category: row.category,
+            category_within_limit: row.category_within_limit,
+            is_recurring: row.is_recurring,
+            recurring_frequency: row.recurring_frequency,
+            receipt_url: row.receipt_url,
+            receipt_url_within_limit: row.receipt_url_within_limit,
+        })),
+        None => Ok(None),
+    }
 }
 
 pub async fn delete_transaction(

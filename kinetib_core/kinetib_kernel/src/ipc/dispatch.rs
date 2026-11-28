@@ -2,7 +2,9 @@
 //! session scope and data residency; clients never submit an authoritative user ID.
 
 use crate::handlers::auth::{
-    handle_legacy_login, handle_login_with_storage, handle_signup, reject_unverified_google_token,
+    authenticate_session, begin_google_authentication, handle_google_sign_in,
+    handle_link_google_identity, handle_login_with_storage, handle_signup, logout, refresh_session,
+    register_cloud_device, revoke_cloud_device,
 };
 use crate::handlers::feedback;
 use crate::sessions::SessionIdentity;
@@ -23,59 +25,115 @@ use kinetib_ipc_protocol::{
 use std::sync::{atomic::Ordering, Arc};
 use zeroize::Zeroize;
 
-pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> ResponseEnvelope {
+pub async fn dispatch(state: &Arc<KernelState>, mut request: RequestEnvelope) -> ResponseEnvelope {
     let request_id = request.request_id;
-    let result = match request.validate() {
+    let validation = request.validate();
+    // A bearer token is moved into a zeroize-on-drop guard after validation so
+    // early returns and async cancellation do not leave it in a plain String.
+    let session_token_guard = request.session_token.take().map(zeroize::Zeroizing::new);
+    let session_token = session_token_guard.as_deref().map(String::as_str);
+    let result = match validation {
         Err(error) => Err(IpcError {
             code: validation_error_code(error),
         }),
         Ok(()) => match request.command {
-            Command::Login {
-                email,
-                mut password,
-            } => {
-                let result = handle_legacy_login(state, &email, &password).await;
+            Command::Login { mut password, .. } => {
+                // v6 requires an explicit storage mode. The legacy command
+                // cannot safely choose CloudSync implicitly or create a
+                // memory-only cloud session that bypasses device revocation.
                 password.zeroize();
-                result
-                    .map(ResponsePayload::Login)
-                    .map_err(|code| IpcError { code })
+                Err(IpcError {
+                    code: ErrorCode::NotImplemented,
+                })
             }
             Command::SignUp {
+                display_name,
                 email,
-                mut password,
+                password,
                 storage_mode,
             } => {
-                let result = handle_signup(state, &email, &password, storage_mode).await;
-                password.zeroize();
+                let password = zeroize::Zeroizing::new(password);
+                let result =
+                    handle_signup(state, &display_name, &email, &password, storage_mode).await;
                 result
                     .map(ResponsePayload::Authenticated)
                     .map_err(|code| IpcError { code })
             }
             Command::LoginWithStorage {
                 email,
-                mut password,
+                password,
                 storage_mode,
             } => {
+                let password = zeroize::Zeroizing::new(password);
                 let result =
                     handle_login_with_storage(state, &email, &password, storage_mode).await;
-                password.zeroize();
                 result
                     .map(ResponsePayload::Authenticated)
                     .map_err(|code| IpcError { code })
             }
-            Command::GoogleSignIn { id_token, .. } | Command::GoogleSignUp { id_token, .. } => {
-                Err(IpcError {
-                    code: reject_unverified_google_token(id_token),
-                })
+            Command::BeginGoogleAuthentication => begin_google_authentication(state)
+                .map(ResponsePayload::GoogleAuthChallenge)
+                .map_err(|code| IpcError { code }),
+            Command::GoogleSignIn {
+                id_token, nonce, ..
+            } => {
+                let id_token = zeroize::Zeroizing::new(id_token);
+                let nonce = zeroize::Zeroizing::new(nonce);
+                handle_google_sign_in(state, &id_token, &nonce, false)
+                    .await
+                    .map(ResponsePayload::Authenticated)
+                    .map_err(|code| IpcError { code })
+            }
+            Command::GoogleSignUp {
+                id_token, nonce, ..
+            } => {
+                let id_token = zeroize::Zeroizing::new(id_token);
+                let nonce = zeroize::Zeroizing::new(nonce);
+                handle_google_sign_in(state, &id_token, &nonce, true)
+                    .await
+                    .map(ResponsePayload::Authenticated)
+                    .map_err(|code| IpcError { code })
+            }
+            Command::LinkGoogleIdentity { id_token, nonce } => {
+                let id_token = zeroize::Zeroizing::new(id_token);
+                let nonce = zeroize::Zeroizing::new(nonce);
+                let token = session_token.unwrap_or_default();
+                handle_link_google_identity(state, token, &id_token, &nonce)
+                    .await
+                    .map(|()| ResponsePayload::GoogleIdentityLinked)
+                    .map_err(|code| IpcError { code })
+            }
+            Command::RefreshSession { refresh_token } => {
+                let refresh_token = zeroize::Zeroizing::new(refresh_token);
+                refresh_session(state, refresh_token)
+                    .await
+                    .map(ResponsePayload::Authenticated)
+                    .map_err(|code| IpcError { code })
+            }
+            Command::RegisterCloudDevice { registration } => {
+                let token = session_token.unwrap_or_default();
+                register_cloud_device(state, token, registration)
+                    .await
+                    .map(ResponsePayload::CloudDeviceRegistered)
+                    .map_err(|code| IpcError { code })
+            }
+            Command::RevokeCloudDevice { device_id } => {
+                let token = session_token.unwrap_or_default();
+                revoke_cloud_device(state, token, device_id)
+                    .await
+                    .map(ResponsePayload::CloudDeviceRevoked)
+                    .map_err(|code| IpcError { code })
             }
             Command::Logout => {
-                let token = request.session_token.as_deref().unwrap_or_default();
-                let revoked = state.sessions.revoke(token).await;
-                Ok(ResponsePayload::LoggedOut(LogoutResult { revoked }))
+                let token = session_token.unwrap_or_default();
+                logout(state, token)
+                    .await
+                    .map(|revoked| ResponsePayload::LoggedOut(LogoutResult { revoked }))
+                    .map_err(|code| IpcError { code })
             }
             Command::CheckSession => {
-                let token = request.session_token.as_deref().unwrap_or_default();
-                match state.sessions.authenticate_scoped(token).await {
+                let token = session_token.unwrap_or_default();
+                match authenticate_session(state, token).await {
                     Ok(identity) => Ok(ResponsePayload::SessionStatus(SessionStatus {
                         authenticated: true,
                         storage_mode: Some(identity.storage_mode),
@@ -88,12 +146,47 @@ pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> Res
                 }
             }
             Command::SubmitFeedback { submission } => {
-                dispatch_feedback(state, request.session_token.as_deref(), submission).await
+                dispatch_feedback(state, session_token, submission).await
+            }
+            Command::GetFeedbackStatus { submission_id } => {
+                async {
+                    let identity = authenticate_session(state, session_token.unwrap_or_default())
+                        .await
+                        .map_err(|_| IpcError {
+                            code: ErrorCode::Unauthenticated,
+                        })?;
+
+                    feedback::get_status(state, &identity, submission_id)
+                        .await
+                        .map(ResponsePayload::FeedbackStatus)
+                        .map_err(|code| {
+                            if code == ErrorCode::Internal {
+                                tracing::warn!("feedback status lookup failed");
+                            }
+
+                            IpcError { code }
+                        })
+                }
+                .await
+            }
+
+            // Protocol v5 contracts are deliberately introduced before their
+            // persistence/application handlers. Fail explicitly rather than
+            // silently acknowledging a cloud operation that is not wired yet.
+            Command::GetCloudStatus
+            | Command::BeginSynchronization { .. }
+            | Command::PushSyncOperations { .. }
+            | Command::PullSyncChanges { .. }
+            | Command::AcknowledgeSyncCursor { .. }
+            | Command::GetSyncOperationResult { .. }
+            | Command::ResolveSyncConflict { .. }
+            | Command::SwitchToLocalOnly => {
+                dispatch_cloud_v5_not_implemented(state, session_token).await
             }
             Command::ListTransactions { page, page_size } => {
                 dispatch_transaction(
                     state,
-                    request.session_token.as_deref(),
+                    session_token,
                     TransactionOperation::List { page, page_size },
                 )
                 .await
@@ -101,7 +194,7 @@ pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> Res
             Command::CreateTransaction { transaction } => {
                 dispatch_transaction(
                     state,
-                    request.session_token.as_deref(),
+                    session_token,
                     TransactionOperation::Create(map_create_request(transaction)),
                 )
                 .await
@@ -109,7 +202,7 @@ pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> Res
             Command::UpdateTransaction { transaction } => {
                 dispatch_transaction(
                     state,
-                    request.session_token.as_deref(),
+                    session_token,
                     TransactionOperation::Update(map_update_request(transaction)),
                 )
                 .await
@@ -117,7 +210,7 @@ pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> Res
             Command::DeleteTransaction { transaction_id } => {
                 dispatch_transaction(
                     state,
-                    request.session_token.as_deref(),
+                    session_token,
                     TransactionOperation::Delete { transaction_id },
                 )
                 .await
@@ -125,23 +218,18 @@ pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> Res
             Command::GetTransactionReceipt { transaction_id } => {
                 dispatch_transaction(
                     state,
-                    request.session_token.as_deref(),
+                    session_token,
                     TransactionOperation::Receipt { transaction_id },
                 )
                 .await
             }
             Command::ListBudgets => {
-                dispatch_budget(
-                    state,
-                    request.session_token.as_deref(),
-                    BudgetOperation::List,
-                )
-                .await
+                dispatch_budget(state, session_token, BudgetOperation::List).await
             }
             Command::CreateBudget { budget } => {
                 dispatch_budget(
                     state,
-                    request.session_token.as_deref(),
+                    session_token,
                     BudgetOperation::Create(map_new_budget(budget)),
                 )
                 .await
@@ -149,7 +237,7 @@ pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> Res
             Command::UpdateBudget { budget } => {
                 dispatch_budget(
                     state,
-                    request.session_token.as_deref(),
+                    session_token,
                     BudgetOperation::Update {
                         id: budget.id,
                         expected_revision: budget.expected_revision,
@@ -161,7 +249,7 @@ pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> Res
             Command::DeleteBudget { budget } => {
                 dispatch_budget(
                     state,
-                    request.session_token.as_deref(),
+                    session_token,
                     BudgetOperation::Delete {
                         id: budget.id,
                         expected_revision: budget.expected_revision,
@@ -183,14 +271,36 @@ pub async fn dispatch(state: &Arc<KernelState>, request: RequestEnvelope) -> Res
     }
 }
 
+/// Keep the protocol-v5 placeholder fail-closed: only a real authenticated
+/// CloudSync session may learn that the cloud handler is pending. A syntactically
+/// valid but forged token must not be treated as an authenticated principal.
+async fn dispatch_cloud_v5_not_implemented(
+    state: &Arc<KernelState>,
+    session_token: Option<&str>,
+) -> Result<ResponsePayload, IpcError> {
+    let identity = authenticate_session(state, session_token.unwrap_or_default())
+        .await
+        .map_err(|_| IpcError {
+            code: ErrorCode::Unauthenticated,
+        })?;
+
+    if identity.storage_mode != StorageMode::CloudSync {
+        return Err(IpcError {
+            code: ErrorCode::Forbidden,
+        });
+    }
+
+    Err(IpcError {
+        code: ErrorCode::NotImplemented,
+    })
+}
+
 async fn dispatch_feedback(
     state: &Arc<KernelState>,
     session_token: Option<&str>,
     submission: FeedbackSubmissionRequest,
 ) -> Result<ResponsePayload, IpcError> {
-    let identity = state
-        .sessions
-        .authenticate_scoped(session_token.unwrap_or_default())
+    let identity = authenticate_session(state, session_token.unwrap_or_default())
         .await
         .map_err(|_| IpcError {
             code: ErrorCode::Unauthenticated,
@@ -226,9 +336,7 @@ async fn dispatch_budget(
     session_token: Option<&str>,
     operation: BudgetOperation,
 ) -> Result<ResponsePayload, IpcError> {
-    let identity = state
-        .sessions
-        .authenticate_scoped(session_token.unwrap_or_default())
+    let identity = authenticate_session(state, session_token.unwrap_or_default())
         .await
         .map_err(|_| IpcError {
             code: ErrorCode::Unauthenticated,
@@ -237,7 +345,7 @@ async fn dispatch_budget(
     // The CloudSync worker applies the complete additive migration directory.
     // Never route a budget request to a cloud schema before that migration is ready.
     if identity.storage_mode == StorageMode::CloudSync
-        && !state.cloud_recurring_schema_ready.load(Ordering::Acquire)
+        && !state.cloud_schema_ready.load(Ordering::Acquire)
     {
         return Err(IpcError {
             code: ErrorCode::Busy,
@@ -382,11 +490,15 @@ fn map_budget_page(items: Vec<BudgetView>) -> BudgetPage {
 fn map_budget_record(record: BudgetView) -> BudgetRecord {
     BudgetRecord {
         id: record.id,
+        sync_id: record.sync_id,
         category: record.category,
         amount_minor_units: record.amount_minor_units,
         spent_minor_units: record.spent_minor_units,
+        planned_commitment_minor_units: record.planned_commitment_minor_units,
+        committed_minor_units: record.committed_minor_units,
         remaining_minor_units: record.remaining_minor_units,
         utilization_percent_x100: record.utilization_percent_x100,
+        committed_utilization_percent_x100: record.committed_utilization_percent_x100,
         period_start_unix: record.period_start_unix,
         period_end_unix: record.period_end_unix,
         is_active: record.is_active,
@@ -423,19 +535,17 @@ async fn dispatch_transaction(
     operation: TransactionOperation,
 ) -> Result<ResponsePayload, IpcError> {
     let token = session_token.unwrap_or_default();
-    let identity = state
-        .sessions
-        .authenticate_scoped(token)
+    let identity = authenticate_session(state, token)
         .await
         .map_err(|_| IpcError {
             code: ErrorCode::Unauthenticated,
         })?;
 
     // CloudSync UPDATE now resets recurrence metadata in the same SQL
-    // statement. Do not race that query against the additive cloud migration.
+    // statement. Keep it behind the cloud schema-readiness gate.
     if identity.storage_mode == StorageMode::CloudSync
         && matches!(&operation, TransactionOperation::Update(_))
-        && !state.cloud_recurring_schema_ready.load(Ordering::Acquire)
+        && !state.cloud_schema_ready.load(Ordering::Acquire)
     {
         return Err(IpcError {
             code: ErrorCode::Busy,
@@ -582,6 +692,8 @@ fn map_transaction_page(page: tx::TransactionPage) -> TransactionPage {
 fn map_transaction_record(record: tx::TransactionRecord) -> TransactionRecord {
     TransactionRecord {
         id: record.id,
+        sync_id: record.sync_id,
+        revision: record.revision,
         name: record.name,
         price: record.price,
         description: record.description,
@@ -625,9 +737,19 @@ fn validation_error_code(error: RequestValidationError) -> ErrorCode {
         | RequestValidationError::UnexpectedSessionToken
         | RequestValidationError::InvalidCredentialsPayload
         | RequestValidationError::InvalidGoogleCredential
+        | RequestValidationError::InvalidDisplayName
+        | RequestValidationError::InvalidGoogleNonce
+        | RequestValidationError::InvalidRefreshToken
+        | RequestValidationError::InvalidDeviceId
         | RequestValidationError::InvalidTransactionPayload
         | RequestValidationError::InvalidBudgetPayload
-        | RequestValidationError::InvalidFeedbackPayload => ErrorCode::InvalidRequest,
+        | RequestValidationError::InvalidFeedbackPayload
+        | RequestValidationError::InvalidFeedbackSubmissionId
+        | RequestValidationError::InvalidCloudDevicePayload
+        | RequestValidationError::InvalidSyncOperationBatch
+        | RequestValidationError::InvalidSyncPullLimit
+        | RequestValidationError::InvalidSyncOperationId
+        | RequestValidationError::InvalidConflictResolution => ErrorCode::InvalidRequest,
     }
 }
 
@@ -693,5 +815,95 @@ mod tests {
             transaction_error_code(&TransactionError::ResponseTooLarge),
             ErrorCode::InvalidRequest
         );
+    }
+}
+
+#[cfg(test)]
+mod sync_identity_mapping_tests {
+    use super::{map_budget_record, map_transaction_record};
+    use kinetib_app::budgets::BudgetView;
+    use kinetib_app::transactions::{TransactionRecord, TransactionRecurringFrequency};
+    use uuid::Uuid;
+
+    #[test]
+    fn transaction_mapper_preserves_cloud_identity_and_keeps_local_identity_absent() {
+        let sync_id = Uuid::from_u128(41);
+        let cloud = TransactionRecord {
+            id: 7,
+            sync_id: Some(sync_id),
+            revision: Some(3),
+            name: "Cloud transaction".into(),
+            price: 12.5,
+            description: String::new(),
+            datetime_unix_seconds: 1_800_000_000,
+            category: "General".into(),
+            is_recurring: true,
+            recurring_frequency: Some(TransactionRecurringFrequency::Monthly),
+            receipt_url: None,
+        };
+        let mapped = map_transaction_record(cloud);
+        assert_eq!(mapped.sync_id, Some(sync_id));
+        assert_eq!(mapped.revision, Some(3));
+
+        let local = TransactionRecord {
+            id: 8,
+            sync_id: None,
+            revision: None,
+            name: "Local transaction".into(),
+            price: 1.0,
+            description: String::new(),
+            datetime_unix_seconds: 1_800_000_001,
+            category: "General".into(),
+            is_recurring: false,
+            recurring_frequency: None,
+            receipt_url: None,
+        };
+        let mapped = map_transaction_record(local);
+        assert_eq!(mapped.sync_id, None);
+        assert_eq!(mapped.revision, None);
+    }
+
+    #[test]
+    fn budget_mapper_preserves_cloud_identity_and_local_absence() {
+        let cloud_sync_id = Uuid::from_u128(99);
+        let cloud = BudgetView {
+            id: 10,
+            sync_id: Some(cloud_sync_id),
+            category: "Food".into(),
+            amount_minor_units: 20_000,
+            spent_minor_units: 5_000,
+            planned_commitment_minor_units: 0,
+            committed_minor_units: 5_000,
+            remaining_minor_units: 15_000,
+            utilization_percent_x100: 2_500,
+            committed_utilization_percent_x100: 2_500,
+            period_start_unix: 1_800_000_000,
+            period_end_unix: None,
+            is_active: true,
+            revision: 6,
+        };
+        let mapped = map_budget_record(cloud);
+        assert_eq!(mapped.sync_id, Some(cloud_sync_id));
+        assert_eq!(mapped.revision, 6);
+
+        let local = BudgetView {
+            id: 11,
+            sync_id: None,
+            category: "Transport".into(),
+            amount_minor_units: 8_000,
+            spent_minor_units: 1_000,
+            planned_commitment_minor_units: 0,
+            committed_minor_units: 1_000,
+            remaining_minor_units: 7_000,
+            utilization_percent_x100: 1_250,
+            committed_utilization_percent_x100: 1_250,
+            period_start_unix: 1_800_000_000,
+            period_end_unix: None,
+            is_active: true,
+            revision: 2,
+        };
+        let mapped = map_budget_record(local);
+        assert_eq!(mapped.sync_id, None);
+        assert_eq!(mapped.revision, 2);
     }
 }

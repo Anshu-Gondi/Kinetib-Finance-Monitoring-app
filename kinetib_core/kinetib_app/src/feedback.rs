@@ -8,9 +8,10 @@ use crate::auth::AuthenticatedPrincipal;
 use kinetib_db::feedback::{FeedbackRepository, FeedbackRepositoryError};
 use kinetib_db::DbContext;
 use kinetib_feedback_domain::{
-    FeedbackReceipt, FeedbackSubmissionRequest, FeedbackValidationError,
+    FeedbackReceipt, FeedbackStatus, FeedbackSubmissionRequest, FeedbackValidationError,
 };
 use thiserror::Error;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct FeedbackService {
@@ -41,6 +42,21 @@ impl FeedbackService {
         Ok(self
             .repository
             .submit(principal.user_id(), &validated)
+            .await?)
+    }
+
+    /// Retrieves feedback status for the authenticated account.
+
+    pub async fn get_status(
+        &self,
+
+        principal: &AuthenticatedPrincipal,
+
+        submission_id: Uuid,
+    ) -> Result<FeedbackStatus, FeedbackServiceError> {
+        Ok(self
+            .repository
+            .get_status(principal.user_id(), submission_id)
             .await?)
     }
 }

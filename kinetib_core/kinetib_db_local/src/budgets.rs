@@ -14,6 +14,8 @@ pub struct BudgetRow {
     pub category: String,
     pub amount_minor_units: i64,
     pub spent_minor_units: i64,
+    /// Outstanding, unpaid EMI obligations for this budget period.
+    pub planned_commitment_minor_units: i64,
     pub period_start_unix: i64,
     pub period_end_unix: Option<i64>,
     pub is_active: bool,
@@ -25,6 +27,7 @@ struct BudgetQueryRow {
     category: String,
     amount_minor_units: i64,
     spent_minor_units: i64,
+    planned_commitment_minor_units: i64,
     period_start_unix: i64,
     period_end_unix: Option<i64>,
     is_active: bool,
@@ -37,6 +40,7 @@ fn map_row(row: BudgetQueryRow) -> BudgetRow {
         category: row.category,
         amount_minor_units: row.amount_minor_units,
         spent_minor_units: row.spent_minor_units,
+        planned_commitment_minor_units: row.planned_commitment_minor_units,
         period_start_unix: row.period_start_unix,
         period_end_unix: row.period_end_unix,
         is_active: row.is_active,
@@ -64,6 +68,27 @@ pub async fn list_budgets(
                   AND (b.period_end_unix IS NULL OR t.datetime <= b.period_end_unix)
                   AND (b.category = 'Overall' OR t.category = b.category)
             ), 0) AS INTEGER) AS "spent_minor_units!: i64",
+            CAST(COALESCE((
+                SELECT SUM(MAX(
+                    c.amount_minor
+                    - (
+                        COALESCE((SELECT SUM(a.amount_minor)
+                                  FROM emi_payment_allocations a
+                                  WHERE a.user_id = c.user_id AND a.installment_id = i.id), 0)
+                        - COALESCE((SELECT SUM(r.amount_minor)
+                                    FROM emi_payment_allocation_reversals r
+                                    JOIN emi_payment_allocations ra USING (allocation_id)
+                                    WHERE ra.user_id = c.user_id AND ra.installment_id = i.id), 0)
+                    ),
+                    0
+                ))
+                FROM emi_budget_commitments c
+                JOIN emi_installments i ON i.user_id = c.user_id AND i.id = c.installment_id
+                WHERE c.user_id = b.user_id AND c.budget_id = b.id
+                  AND c.is_active = 1 AND i.is_active = 1
+                  AND i.due_epoch_day * 86400 >= b.period_start_unix
+                  AND (b.period_end_unix IS NULL OR i.due_epoch_day * 86400 <= b.period_end_unix)
+            ), 0) AS INTEGER) AS "planned_commitment_minor_units!: i64",
             b.period_start_unix AS "period_start_unix!",
             b.period_end_unix AS "period_end_unix?",
             (b.is_active != 0) AS "is_active!: bool",
@@ -239,6 +264,27 @@ async fn fetch_budget(
                   AND (b.period_end_unix IS NULL OR t.datetime <= b.period_end_unix)
                   AND (b.category = 'Overall' OR t.category = b.category)
             ), 0) AS INTEGER) AS "spent_minor_units!: i64",
+            CAST(COALESCE((
+                SELECT SUM(MAX(
+                    c.amount_minor
+                    - (
+                        COALESCE((SELECT SUM(a.amount_minor)
+                                  FROM emi_payment_allocations a
+                                  WHERE a.user_id = c.user_id AND a.installment_id = i.id), 0)
+                        - COALESCE((SELECT SUM(r.amount_minor)
+                                    FROM emi_payment_allocation_reversals r
+                                    JOIN emi_payment_allocations ra USING (allocation_id)
+                                    WHERE ra.user_id = c.user_id AND ra.installment_id = i.id), 0)
+                    ),
+                    0
+                ))
+                FROM emi_budget_commitments c
+                JOIN emi_installments i ON i.user_id = c.user_id AND i.id = c.installment_id
+                WHERE c.user_id = b.user_id AND c.budget_id = b.id
+                  AND c.is_active = 1 AND i.is_active = 1
+                  AND i.due_epoch_day * 86400 >= b.period_start_unix
+                  AND (b.period_end_unix IS NULL OR i.due_epoch_day * 86400 <= b.period_end_unix)
+            ), 0) AS INTEGER) AS "planned_commitment_minor_units!: i64",
             b.period_start_unix AS "period_start_unix!",
             b.period_end_unix AS "period_end_unix?",
             (b.is_active != 0) AS "is_active!: bool",

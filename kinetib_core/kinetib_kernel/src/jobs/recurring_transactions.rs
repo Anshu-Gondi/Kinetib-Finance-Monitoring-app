@@ -95,10 +95,12 @@ async fn run_cloud_worker(
         cadence_seconds = SCHEDULER_INTERVAL.as_secs(),
         "CloudSync recurring transaction worker online"
     );
+
     let mut interval = tokio::time::interval(SCHEDULER_INTERVAL);
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
     let mut cursor = 0_i64;
-    let mut migration_complete = false;
+    let mut schema_verified = false;
 
     loop {
         tokio::select! {
@@ -108,51 +110,75 @@ async fn run_cloud_worker(
                     break;
                 }
             }
-            _ = interval.tick() => {
-                let Some(now) = unix_now() else {
-                    tracing::warn!("System clock is before Unix epoch; CloudSync recurrence tick skipped");
-                    continue;
-                };
 
-                if !migration_complete {
-                    let migration_result = tokio::select! {
-                        result = kinetib_db::migrate_cloud_schema(&db.pool) => Some(result),
+            _ = interval.tick() => {
+                // Schema readiness is checked independently of migration execution.
+                // An unavailable or incompletely deployed schema is retried later.
+                if !schema_verified {
+                    let verification = tokio::select! {
+                        result = kinetib_db::verify_cloud_schema(&db.pool) => Some(result),
                         changed = shutdown.changed() => {
                             if changed.is_err() || *shutdown.borrow() {
-                                tracing::info!("CloudSync recurring worker stopping during migration");
+                                tracing::info!(
+                                    "CloudSync recurring worker stopping during schema verification"
+                                );
                                 break;
                             }
                             None
                         }
                     };
-                    let Some(migration_result) = migration_result else {
+
+                    let Some(verification) = verification else {
                         continue;
                     };
-                    match migration_result {
-                        Ok(()) => {
-                            migration_complete = true;
+
+                    match verification {
+                        Ok(true) => {
+                            schema_verified = true;
                             schema_ready.store(true, Ordering::Release);
-                            tracing::info!("CloudSync recurring schema migration is ready");
+                            tracing::info!("CloudSync deployed schema verification succeeded");
+                        }
+                        Ok(false) => {
+                            tracing::warn!(
+                                "CloudSync schema is incomplete; verification will be retried"
+                            );
+                            continue;
                         }
                         Err(error) => {
-                            tracing::warn!(error = %error, "CloudSync recurrence migration failed; retrying on a later tick");
+                            tracing::warn!(
+                                error = %error,
+                                "CloudSync schema verification failed; retrying later"
+                            );
                             continue;
                         }
                     }
                 }
 
+                let Some(now) = unix_now() else {
+                    tracing::warn!(
+                        "System clock is before Unix epoch; CloudSync recurrence tick skipped"
+                    );
+                    continue;
+                };
+
                 let batch_result = tokio::select! {
                     result = run_cloud_batches(&db, now, &mut cursor) => Some(result),
                     changed = shutdown.changed() => {
                         if changed.is_err() || *shutdown.borrow() {
-                            tracing::info!("CloudSync recurring worker stopping during a batch");
+                            tracing::info!(
+                                "CloudSync recurring worker stopping during a batch"
+                            );
                             break;
                         }
                         None
                     }
                 };
+
                 if let Some(Err(error)) = batch_result {
-                    tracing::warn!(error = %error, "CloudSync recurring batch failed; it will be retried");
+                    tracing::warn!(
+                        error = %error,
+                        "CloudSync recurring batch failed; it will be retried"
+                    );
                 }
             }
         }

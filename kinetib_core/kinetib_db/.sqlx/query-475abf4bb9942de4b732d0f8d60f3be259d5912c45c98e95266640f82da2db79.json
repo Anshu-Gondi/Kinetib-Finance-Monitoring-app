@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_identities (user_id, provider, provider_subject, email, email_verified, created_at_unix, updated_at_unix) VALUES ($1, 'google', $2, $3, TRUE, $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Varchar",
+        "Varchar",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "475abf4bb9942de4b732d0f8d60f3be259d5912c45c98e95266640f82da2db79"
+}

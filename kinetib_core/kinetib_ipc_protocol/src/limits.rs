@@ -29,6 +29,25 @@ pub const MAX_PAGE: u32 = 10_000;
 /// Maximum number of budget records in one response (fits the 64 KiB frame).
 pub const MAX_BUDGETS_PER_RESPONSE: usize = 64;
 
+/// A sync operation has a larger domain limit, but IPC requests have a 16 KiB
+/// encoded-envelope ceiling. Keep each binary payload smaller to leave room for
+/// Base64 expansion, operation metadata, the session token and JSON framing.
+pub const MAX_IPC_SYNC_OPERATION_PAYLOAD_BYTES: usize = 6 * 1024;
+
+/// Aggregate raw sync payload budget for one IPC push request. This leaves
+/// headroom for Base64 expansion, operation metadata, JSON framing and a
+/// maximum-size session token under the existing 16 KiB request ceiling.
+pub const MAX_IPC_SYNC_BATCH_PAYLOAD_BYTES: usize = 6 * 1024;
+
+/// Maximum operations accepted in one IPC push request. Combined with the
+/// per-operation payload limit, this bounds client-side pre-encoding scratch
+/// below the 64 KiB sync working-set budget; the 16 KiB wire cap remains final.
+pub const MAX_SYNC_OPERATIONS_PER_IPC_REQUEST: usize = 4;
+
+/// Maximum changes returned in one IPC response. Two maximum-size domain
+/// payloads (Base64 encoded) fit below the 64 KiB response-frame payload cap.
+pub const MAX_SYNC_CHANGES_PER_IPC_RESPONSE: usize = 2;
+
 /// Maximum UTF-8 byte length of a budget category.
 pub const MAX_BUDGET_CATEGORY_BYTES: usize = 64;
 
@@ -79,6 +98,10 @@ const _: () = {
     assert!(DEFAULT_PAGE_SIZE > 0);
     assert!(DEFAULT_PAGE_SIZE <= MAX_PAGE_SIZE);
     assert!(MAX_PAGE_SIZE <= 100);
+    assert!(MAX_IPC_SYNC_OPERATION_PAYLOAD_BYTES < MAX_REQUEST_PAYLOAD_BYTES);
+    assert!(MAX_IPC_SYNC_BATCH_PAYLOAD_BYTES < MAX_REQUEST_PAYLOAD_BYTES);
+    assert!(MAX_SYNC_OPERATIONS_PER_IPC_REQUEST > 0);
+    assert!(MAX_SYNC_CHANGES_PER_IPC_RESPONSE > 0);
     assert!(MAX_PAGE > 0);
 };
 

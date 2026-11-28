@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE emi_budget_commitments\n           SET is_active=0, revision=revision+1, updated_at_unix=MAX(updated_at_unix,?5)\n           WHERE user_id=?1 AND account_id=?2 AND is_active=1\n             AND installment_id IN (\n               SELECT id FROM emi_installments\n               WHERE user_id=?1 AND account_id=?2 AND schedule_revision=?3\n                 AND installment_number>=?4 AND is_active=1\n             )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "f2702154624fa214360a05fe50db2335c8cff34bc61e44247491b075d49086d3"
+}

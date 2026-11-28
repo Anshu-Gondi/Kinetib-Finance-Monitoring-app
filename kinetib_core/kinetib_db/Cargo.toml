@@ -17,3 +17,8 @@ dotenvy = "0.15"
 kinetib_recurrence = { path = "../kinetib_recurrence" }
 kinetib_feedback_domain = { path = "../kinetib_feedback_domain" }
 sha2 = "0.10"
+uuid = { version = "1", features = ["serde", "v4"] }
+kinetib_cloud_domain = { path = "../kinetib_cloud_domain" }
+kinetib_sync_domain = { path = "../kinetib_sync_domain" }
+
+kinetib_finance = { path = "../kinetib_finance" }

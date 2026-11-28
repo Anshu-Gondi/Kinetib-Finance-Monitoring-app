@@ -49,7 +49,7 @@ pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     let recurrence_worker = jobs::recurring_transactions::start_recurring_scheduler(
         state.db.clone(),
         state.local_db.clone(),
-        Arc::clone(&state.cloud_recurring_schema_ready),
+        Arc::clone(&state.cloud_schema_ready),
         job_shutdown_rx,
     );
 

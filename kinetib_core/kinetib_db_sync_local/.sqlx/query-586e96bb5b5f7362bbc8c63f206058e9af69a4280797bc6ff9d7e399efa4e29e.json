@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT last_received_cursor, last_applied_cursor, last_server_cursor FROM cloud_sync_state WHERE cloud_user_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "last_received_cursor",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "last_applied_cursor",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "last_server_cursor",
+        "ordinal": 2,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "586e96bb5b5f7362bbc8c63f206058e9af69a4280797bc6ff9d7e399efa4e29e"
+}

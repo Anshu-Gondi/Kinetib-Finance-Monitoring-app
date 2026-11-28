@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emi_rate_history\n               (event_id,user_id,account_id,effective_installment,annual_rate_bps,event_kind,recorded_at_unix)\n               VALUES (?1,?2,?3,?4,?5,'rate_reset',?6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "87979e3b672bbdddecda56396c95148357ecc1078294f8d5961658fa0f519136"
+}

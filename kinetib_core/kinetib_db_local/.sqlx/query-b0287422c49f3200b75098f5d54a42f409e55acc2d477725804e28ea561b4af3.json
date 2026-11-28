@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emi_payment_allocations\n           (allocation_id,user_id,account_id,installment_id,transaction_sync_id,allocation_kind,effective_installment,\n            amount_minor,principal_paid_minor,interest_paid_minor,fees_paid_minor,created_at_unix)\n           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "b0287422c49f3200b75098f5d54a42f409e55acc2d477725804e28ea561b4af3"
+}

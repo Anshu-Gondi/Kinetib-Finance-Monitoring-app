@@ -139,3 +139,23 @@ kinetib_chatbot/cpp_engine/build
 
 # Temporary patch backups
 /.patch-backups/
+
+# Keep database migrations under version control.
+!kinetib_db/migrations/*.sql
+!kinetib_db_local/migrations/*.sql
+
+
+# ============================================================
+# Zig build artifacts and caches
+# ============================================================
+**/.zig-cache/
+**/zig-cache/
+**/zig-out/
+**/zig-pkg/
+**/*.o
+**/*.obj
+**/*.a
+**/*.lib
+**/*.so
+**/*.dylib
+**/*.dll

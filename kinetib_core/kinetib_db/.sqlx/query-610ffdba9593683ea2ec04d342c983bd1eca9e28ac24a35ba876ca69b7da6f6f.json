@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE cloud_devices SET revoked_at_unix = COALESCE(revoked_at_unix, GREATEST(last_seen_at_unix, $3)) WHERE user_id = $1 AND device_id = $2 AND revoked_at_unix IS NULL RETURNING device_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "610ffdba9593683ea2ec04d342c983bd1eca9e28ac24a35ba876ca69b7da6f6f"
+}

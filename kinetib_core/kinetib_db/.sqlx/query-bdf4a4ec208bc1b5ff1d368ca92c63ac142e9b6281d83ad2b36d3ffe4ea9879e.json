@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT create_request_hash AS \"create_request_hash!\"\n                   FROM public.emi_accounts WHERE user_id=$1 AND sync_id=$2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "create_request_hash!",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bdf4a4ec208bc1b5ff1d368ca92c63ac142e9b6281d83ad2b36d3ffe4ea9879e"
+}

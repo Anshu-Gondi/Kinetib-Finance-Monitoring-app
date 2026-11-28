@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO public.cloud_devices\n               (user_id, device_id, device_class, display_name, created_at_unix, last_seen_at_unix)\n           VALUES ($1, $2, 'desktop', 'Phase 5.4 test device', 1800000000, 1800000000)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7f347a260f16a6c2b2d4cd2bda9310618f3ef6ab1bdd3000a273dfad0155c65"
+}

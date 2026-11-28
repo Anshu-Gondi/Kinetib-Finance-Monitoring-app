@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO public.emi_rate_history\n               (user_id, account_id, effective_installment, annual_rate_bps, event_kind, recorded_at_unix)\n               VALUES ($1,$2,$3,$4,'rate_revision',$5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int2",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e735496f39faa7e6a73b495e598ce95540ae6cfdb9d0e9003292b7cd3a24599b"
+}

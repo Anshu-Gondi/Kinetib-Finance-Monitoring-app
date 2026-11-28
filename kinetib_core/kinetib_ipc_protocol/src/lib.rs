@@ -17,10 +17,14 @@ pub mod version;
 pub use codec::{decode_payload, encode_payload, CodecError};
 pub use command::Command;
 pub use dto::{
-    BudgetPage, BudgetRecord, CreateBudgetRequest, CreateTransactionRequest, DeleteBudgetRequest,
-    DeleteBudgetResult, DeleteTransactionResult, FieldChange, LoginResult, RecurringFrequency,
-    TransactionPage, TransactionReceiptData, TransactionRecord, UpdateBudgetRequest,
-    UpdateTransactionRequest,
+    BudgetPage, BudgetRecord, CloudDeviceRevocationResult, CloudDeviceSummary, CloudStatusResponse,
+    CreateBudgetRequest, CreateTransactionRequest, DeleteBudgetRequest, DeleteBudgetResult,
+    DeleteTransactionResult, FeedbackStatusResponse, FieldChange, GoogleAuthChallenge,
+    LocalOnlyTransitionResponse, LoginResult, RecurringFrequency, RegisterCloudDeviceRequest,
+    RegisterCloudDeviceResponse, SyncChangePage, SyncConflictResolutionResponse,
+    SyncCursorAcknowledgement, SyncOperationStatusResponse, SyncOperationsResponse,
+    SynchronizationReadyResponse, TransactionPage, TransactionReceiptData, TransactionRecord,
+    UpdateBudgetRequest, UpdateTransactionRequest,
 };
 pub use envelope::{RequestEnvelope, ResponseEnvelope};
 pub use error::{ErrorCode, IpcError};
@@ -40,5 +44,12 @@ pub use dto::auth::{AuthSession, IdentityProvider, LogoutResult, SessionStatus, 
 
 pub use kinetib_feedback_domain::{
     DeviceClass, FeedbackCategory, FeedbackDiagnostics, FeedbackFeature, FeedbackPlatform,
-    FeedbackReceipt, FeedbackSubmissionRequest, FeedbackValidationError,
+    FeedbackReceipt, FeedbackStatus, FeedbackSubmissionRequest, FeedbackValidationError,
+};
+
+// Shared domain types carried by the IPC cloud-sync commands.
+pub use kinetib_cloud_domain::{CloudDeviceClass, CloudDeviceId};
+pub use kinetib_sync_domain::{
+    ChangeCursor, ConflictId, ConflictResolution, OperationFingerprint, OperationId, SyncChange,
+    SyncOperation, SyncOperationResult,
 };

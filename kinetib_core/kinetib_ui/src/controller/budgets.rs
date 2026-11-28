@@ -116,13 +116,14 @@ pub(super) fn row_label(record: &BudgetRecord) -> String {
         .map(|value| value.to_string())
         .unwrap_or_else(|| "open".to_owned());
     format!(
-        "{} · limit {} · spent {} · remaining {} · utilization {}.{:02}%\nPeriod {} to {} · revision {}",
+        "{} · limit {} · spent {} · planned EMI {} · remaining {} · committed {}.{:02}%\nPeriod {} to {} · revision {}",
         clean_text(&record.category, 64),
         format_minor(record.amount_minor_units),
         format_minor(record.spent_minor_units),
+        format_minor(record.planned_commitment_minor_units),
         format_minor(record.remaining_minor_units),
-        record.utilization_percent_x100 / 100,
-        record.utilization_percent_x100 % 100,
+        record.committed_utilization_percent_x100 / 100,
+        record.committed_utilization_percent_x100 % 100,
         record.period_start_unix,
         end,
         record.revision,

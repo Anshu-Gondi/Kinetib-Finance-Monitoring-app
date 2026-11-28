@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(SUM(net_principal_minor), 0)::bigint AS \"captured_principal_minor!\"\n           FROM public.emi_schedule_recast_basis_allocations\n          WHERE user_id = $1 AND account_id = $2 AND schedule_revision = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "captured_principal_minor!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "51c49d04dad233a8b86595e74e39af486adcaec5c653b75b19ca07e157c6afdd"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT i.due_epoch_day AS \"first_due_epoch_day!\",\n               (\n                 a.principal_minor\n                 - COALESCE((\n                     SELECT SUM(p.principal_paid_minor)\n                     FROM public.emi_payment_allocations p\n                     WHERE p.user_id = a.user_id AND p.account_id = a.id\n                   ), 0)\n                 + COALESCE((\n                     SELECT SUM(r.principal_reversed_minor)\n                     FROM public.emi_payment_allocation_reversals r\n                     JOIN public.emi_payment_allocations p USING (allocation_id)\n                     WHERE p.user_id = a.user_id AND p.account_id = a.id\n                   ), 0)\n               )::bigint AS \"outstanding_principal_minor!\"\n        FROM public.emi_accounts a\n        JOIN public.emi_installments i\n          ON i.user_id = a.user_id AND i.account_id = a.id\n         AND i.schedule_revision = a.schedule_revision\n        WHERE a.user_id = $1 AND a.sync_id = $2 AND a.is_active = TRUE\n          AND i.installment_number = $3 AND i.is_active = TRUE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "first_due_epoch_day!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "outstanding_principal_minor!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "948fa5ff4c37b0200b903dc003542b06ff98cc4efd6f82707d81c2db9f3fa6f1"
+}

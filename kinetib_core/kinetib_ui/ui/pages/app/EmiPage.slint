@@ -1,41 +1,778 @@
-import { Button } from "std-widgets.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { EmiCreateForm } from "EmiCreateForm.slint";
 
-// Page shell only. Wire this callback to a typed IPC client method from Rust.
+// IPC/application contracts own all financial data. These rows are display-only
+// projections moved into a Slint model; they never contain storage-layer types.
+export struct EmiAccountRow {
+    account_id: string,
+    display_name: string,
+    loan_kind: string,
+    currency_code: string,
+    principal_text: string,
+    installment_text: string,
+    outstanding_text: string,
+    rate_text: string,
+    tenure_text: string,
+    revision_text: string,
+    schedule_revision_text: string,
+    active: bool,
+}
+
+export struct EmiInstallmentRow {
+    installment_id: string,
+    number_text: string,
+    due_date: string,
+    principal_text: string,
+    interest_text: string,
+    fees_text: string,
+    total_text: string,
+    paid_text: string,
+    outstanding_text: string,
+    state_text: string,
+    active: bool,
+}
+
+export struct EmiPaymentSourceRow {
+    transaction_id: string,
+    label: string,
+    amount_text: string,
+    currency_code: string,
+    eligible: bool,
+}
+
+// A presentation-only page. Button callbacks are forwarded to the Rust
+// controller; the page never performs persistence or calculates money.
 export component EmiPage inherits Rectangle {
     background: #070b16;
-    in-out property <string> status-text: "Ready. Connect this page to its app service.";
-    in-out property <bool> busy: false;
-    callback refresh-requested();
 
-    VerticalLayout {
-        padding: 24px;
-        spacing: 14px;
-        Text {
-            text: "EMI plans";
-            font-size: 28px;
-            font-weight: 700;
-            color: #edf5ff;
-        }
-        Text {
-            text: "Review repayment schedules and deterministic EMI calculations.";
-            color: #a5b5cd;
-            wrap: word-wrap;
-        }
+    in-out property <bool> busy: false;
+    in-out property <string> status-text: "EMI data has not been loaded.";
+    in-out property <[EmiAccountRow]> account-rows: [];
+    in-out property <[EmiInstallmentRow]> installment-rows: [];
+    in-out property <[EmiPaymentSourceRow]> payment-source-rows: [];
+    in-out property <string> selected-account-id: "";
+    in-out property <string> selected-account-name: "Select a loan account";
+    in-out property <string> selected-account-outstanding: "—";
+    in-out property <string> selected-account-installment: "—";
+    in-out property <string> selected-account-rate: "—";
+    in-out property <string> selected-account-revision: "—";
+    in-out property <bool> create-editor-open: false;
+
+    // Form values remain local to the page until the callback transfers them.
+    // Exact decimal parsing to integer minor units belongs in the Rust boundary.
+
+    in-out property <string> selected-payment-source-id: "";
+    in-out property <string> selected-installment-id: "";
+    in-out property <string> payment-amount: "";
+    in-out property <string> payment-principal: "";
+    in-out property <string> payment-interest: "";
+    in-out property <string> payment-fees: "0";
+
+    in-out property <string> prepayment-amount: "";
+    in-out property <string> prepayment-effective-installment: "";
+
+    in-out property <string> reversal-allocation-id: "";
+    in-out property <string> reversal-amount: "";
+    in-out property <string> reversal-principal: "";
+    in-out property <string> reversal-interest: "";
+    in-out property <string> reversal-fees: "0";
+    in-out property <string> reversal-reason: "";
+
+    in-out property <string> budget-installment-id: "";
+    in-out property <string> budget-id: "";
+    in-out property <string> budget-currency-code: "INR";
+
+    callback refresh-requested();
+    callback account-selected(string);
+    callback create-account-requested(string, string, string, string, string, string, string, string, string, string, string, string, string, string, string);
+    callback installment-selected(string);
+    callback payment-source-selected(string);
+    callback payment-requested(string, string, string, string, string, string, string);
+    callback prepayment-requested(string, string, string, string);
+    callback reversal-requested(string, string, string, string, string, string, string);
+    callback budget-assignment-requested(string, string, string, string);
+
+    ScrollView {
+        width: 100%;
+        height: 100%;
+        mouse-drag-pan-enabled: true;
+        VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+
+            VerticalLayout {
+                spacing: 5px;
+                Text {
+                    text: "Loans & EMI";
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: #edf5ff;
+                }
+                Text {
+                    text: "Manage loan schedules, installment payments, principal prepayments and budget commitments.";
+                    color: #a5b5cd;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "Planned installments remain budget commitments. Actual spending is recorded only by the linked expense transaction, exactly once.";
+                    color: #91a5c1;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.width < 560px: VerticalLayout {
+
+                spacing: 8px;
                 Button {
-                    text: root.busy ? "Loading…" : "Refresh";
+                    text: root.busy ? "Loading…" : "Refresh loans";
                     enabled: !root.busy;
                     clicked => { root.refresh-requested(); }
                 }
-        Rectangle {
-            background: #101a2c;
-            border-radius: 14px;
-            border-width: 1px;
-            border-color: #26364f;
-            VerticalLayout {
-                padding: 16px;
+                Button {
+                    text: root.create-editor-open ? "Close loan form" : "Add loan";
+                    enabled: !root.busy;
+                    clicked => { root.create-editor-open = !root.create-editor-open; }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.status-text;
+                    color: #a5b5cd;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+if root.width >= 560px: HorizontalLayout {
+
                 spacing: 8px;
-                Text { text: "Page status"; font-size: 16px; font-weight: 600; color: #edf5ff; }
-                Text { text: root.status-text; color: #b4c3d9; wrap: word-wrap; }
+                Button {
+                    text: root.busy ? "Loading…" : "Refresh loans";
+                    enabled: !root.busy;
+                    clicked => { root.refresh-requested(); }
+                }
+                Button {
+                    text: root.create-editor-open ? "Close loan form" : "Add loan";
+                    enabled: !root.busy;
+                    clicked => { root.create-editor-open = !root.create-editor-open; }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.status-text;
+                    color: #a5b5cd;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            EmiCreateForm {
+                width: 100%;
+                busy: root.busy;
+                open <=> root.create-editor-open;
+                create-requested(kind, currency, exponent, principal, rate, apr, tenure, method, behavior, benchmark, compounds, upfront, monthly, first_due, rate_resets) => {
+                    root.create-account-requested(kind, currency, exponent, principal, rate, apr, tenure, method, behavior, benchmark, compounds, upfront, monthly, first_due, rate_resets);
+                }
+            }
+
+            Rectangle {
+                background: #101a2c;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: #26364f;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: "Loan accounts";
+                        color: #edf5ff;
+                        font-size: 18px;
+                        font-weight: 650;
+                    }
+                    if root.account-rows.length == 0: Text {
+                        text: "No EMI accounts loaded. Refresh to retrieve your saved loans or add a loan schedule.";
+                        color: #a5b5cd;
+                        wrap: word-wrap;
+                    }
+                    for account[index] in root.account-rows: Rectangle {
+                        background: account.account_id == root.selected-account-id ? #1c3553 : #152238;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: account.account_id == root.selected-account-id ? #4c79a8 : #263b59;
+                        min-height: 100px;
+                        if root.width < 560px: VerticalLayout {
+
+                            padding: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text {
+                                    text: account.display_name + " · " + account.loan_kind;
+                                    color: #edf5ff;
+                                    font-size: 16px;
+                                    font-weight: 650;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Principal " + account.principal_text + "  |  EMI " + account.installment_text;
+                                    color: #b4c3d9;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Outstanding " + account.outstanding_text + "  |  Rate " + account.rate_text + "  |  " + account.tenure_text;
+                                    color: #91a5c1;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Account revision " + account.revision_text + " · Schedule revision " + account.schedule_revision_text;
+                                    color: #91a5c1;
+                                    font-size: 11px;
+                                }
+                            }
+                            Button {
+                                text: "Open";
+                                enabled: !root.busy && account.active;
+                                clicked => {
+                                    root.selected-account-id = account.account_id;
+                                    root.account-selected(account.account_id);
+                                }
+                            }
+                        }
+if root.width >= 560px: HorizontalLayout {
+
+                            padding: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text {
+                                    text: account.display_name + " · " + account.loan_kind;
+                                    color: #edf5ff;
+                                    font-size: 16px;
+                                    font-weight: 650;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Principal " + account.principal_text + "  |  EMI " + account.installment_text;
+                                    color: #b4c3d9;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Outstanding " + account.outstanding_text + "  |  Rate " + account.rate_text + "  |  " + account.tenure_text;
+                                    color: #91a5c1;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Account revision " + account.revision_text + " · Schedule revision " + account.schedule_revision_text;
+                                    color: #91a5c1;
+                                    font-size: 11px;
+                                }
+                            }
+                            Button {
+                                text: "Open";
+                                enabled: !root.busy && account.active;
+                                clicked => {
+                                    root.selected-account-id = account.account_id;
+                                    root.account-selected(account.account_id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.selected-account-id != "": Rectangle {
+                background: #101a2c;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: #26364f;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: root.selected-account-name;
+                        color: #edf5ff;
+                        font-size: 20px;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: #152238;
+                            border-radius: 9px;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text { text: "Outstanding principal"; color: #91a5c1; font-size: 11px; }
+                                Text { text: root.selected-account-outstanding; color: #edf5ff; font-size: 19px; font-weight: 650; }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: #152238;
+                            border-radius: 9px;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text { text: "Monthly installment"; color: #91a5c1; font-size: 11px; }
+                                Text { text: root.selected-account-installment; color: #edf5ff; font-size: 19px; font-weight: 650; }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: #152238;
+                            border-radius: 9px;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text { text: "Interest rate"; color: #91a5c1; font-size: 11px; }
+                                Text { text: root.selected-account-rate; color: #edf5ff; font-size: 19px; font-weight: 650; }
+                            }
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: #152238;
+                            border-radius: 9px;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text { text: "Outstanding principal"; color: #91a5c1; font-size: 11px; }
+                                Text { text: root.selected-account-outstanding; color: #edf5ff; font-size: 19px; font-weight: 650; }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: #152238;
+                            border-radius: 9px;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text { text: "Monthly installment"; color: #91a5c1; font-size: 11px; }
+                                Text { text: root.selected-account-installment; color: #edf5ff; font-size: 19px; font-weight: 650; }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: #152238;
+                            border-radius: 9px;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text { text: "Interest rate"; color: #91a5c1; font-size: 11px; }
+                                Text { text: root.selected-account-rate; color: #edf5ff; font-size: 19px; font-weight: 650; }
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Revision " + root.selected-account-revision + ". Recast requests must carry this revision and the schedule revision displayed above.";
+                        color: #91a5c1;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: "Repayment schedule";
+                        color: #edf5ff;
+                        font-size: 17px;
+                        font-weight: 650;
+                    }
+                    if root.installment-rows.length == 0: Text {
+                        text: "No installments loaded for this account.";
+                        color: #a5b5cd;
+                    }
+                    for installment[index] in root.installment-rows: Rectangle {
+                        background: #152238;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: installment.installment_id == root.selected-installment-id ? #4c79a8 : #263b59;
+                        if root.width < 560px: VerticalLayout {
+
+                            padding: 9px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text {
+                                    text: "Installment " + installment.number_text + " · " + installment.due_date;
+                                    color: #edf5ff;
+                                    font-weight: 650;
+                                }
+                                Text {
+                                    text: "Principal " + installment.principal_text + " · Interest " + installment.interest_text + " · Fees " + installment.fees_text;
+                                    color: #b4c3d9;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Total " + installment.total_text + " · Paid " + installment.paid_text + " · Outstanding " + installment.outstanding_text + " · " + installment.state_text;
+                                    color: #91a5c1;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            Button {
+                                text: "Select";
+                                enabled: !root.busy && installment.active;
+                                clicked => {
+                                    root.selected-installment-id = installment.installment_id;
+                                    root.installment-selected(installment.installment_id);
+                                }
+                            }
+                        }
+if root.width >= 560px: HorizontalLayout {
+
+                            padding: 9px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text {
+                                    text: "Installment " + installment.number_text + " · " + installment.due_date;
+                                    color: #edf5ff;
+                                    font-weight: 650;
+                                }
+                                Text {
+                                    text: "Principal " + installment.principal_text + " · Interest " + installment.interest_text + " · Fees " + installment.fees_text;
+                                    color: #b4c3d9;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Total " + installment.total_text + " · Paid " + installment.paid_text + " · Outstanding " + installment.outstanding_text + " · " + installment.state_text;
+                                    color: #91a5c1;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            Button {
+                                text: "Select";
+                                enabled: !root.busy && installment.active;
+                                clicked => {
+                                    root.selected-installment-id = installment.installment_id;
+                                    root.installment-selected(installment.installment_id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.selected-account-id != "": Rectangle {
+                background: #101a2c;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: #26364f;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 9px;
+                    Text { text: "Record installment payment"; color: #edf5ff; font-size: 17px; font-weight: 650; }
+                    Text {
+                        text: "Choose an existing expense transaction. The linked transaction remains the sole source of actual spending; the EMI allocation only reduces the planned commitment.";
+                        color: #91a5c1;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    if root.payment-source-rows.length == 0: Text {
+                        text: "No payment-source transactions loaded. Select an existing expense transaction in the next payment-source step.";
+                        color: #a5b5cd;
+                        wrap: word-wrap;
+                    }
+                    for source[index] in root.payment-source-rows: Rectangle {
+                        background: source.transaction_id == root.selected-payment-source-id ? #1c3553 : #152238;
+                        border-radius: 8px;
+                        if root.width < 560px: VerticalLayout {
+
+                            padding: 8px;
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: source.label + " · " + source.amount_text + " " + source.currency_code;
+                                color: #d7e3f4;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            Button {
+                                text: source.transaction_id == root.selected-payment-source-id ? "Selected" : "Use transaction";
+                                enabled: !root.busy && source.eligible;
+                                clicked => {
+                                    root.selected-payment-source-id = source.transaction_id;
+                                    root.payment-source-selected(source.transaction_id);
+                                }
+                            }
+                        }
+if root.width >= 560px: HorizontalLayout {
+
+                            padding: 8px;
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: source.label + " · " + source.amount_text + " " + source.currency_code;
+                                color: #d7e3f4;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            Button {
+                                text: source.transaction_id == root.selected-payment-source-id ? "Selected" : "Use transaction";
+                                enabled: !root.busy && source.eligible;
+                                clicked => {
+                                    root.selected-payment-source-id = source.transaction_id;
+                                    root.payment-source-selected(source.transaction_id);
+                                }
+                            }
+                        }
+                    }
+                    Text { text: "Selected installment: " + root.selected-installment-id; color: #91a5c1; font-size: 11px; wrap: word-wrap; }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.payment-amount; placeholder-text: "Total paid"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.payment-principal; placeholder-text: "Principal portion"; enabled: !root.busy; }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.payment-amount; placeholder-text: "Total paid"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.payment-principal; placeholder-text: "Principal portion"; enabled: !root.busy; }
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.payment-interest; placeholder-text: "Interest portion"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.payment-fees; placeholder-text: "Fee portion"; enabled: !root.busy; }
+                        Button {
+                            text: "Record payment";
+                            enabled: !root.busy && root.selected-installment-id != "" && root.selected-payment-source-id != "";
+                            clicked => {
+                                root.payment-requested(
+                                    root.selected-account-id,
+                                    root.selected-installment-id,
+                                    root.selected-payment-source-id,
+                                    root.payment-amount,
+                                    root.payment-principal,
+                                    root.payment-interest,
+                                    root.payment-fees
+                                );
+                            }
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.payment-interest; placeholder-text: "Interest portion"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.payment-fees; placeholder-text: "Fee portion"; enabled: !root.busy; }
+                        Button {
+                            text: "Record payment";
+                            enabled: !root.busy && root.selected-installment-id != "" && root.selected-payment-source-id != "";
+                            clicked => {
+                                root.payment-requested(
+                                    root.selected-account-id,
+                                    root.selected-installment-id,
+                                    root.selected-payment-source-id,
+                                    root.payment-amount,
+                                    root.payment-principal,
+                                    root.payment-interest,
+                                    root.payment-fees
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.selected-account-id != "": Rectangle {
+                background: #101a2c;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: #26364f;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 9px;
+                    Text { text: "Principal prepayment & schedule recast"; color: #edf5ff; font-size: 17px; font-weight: 650; }
+                    Text {
+                        text: "A principal prepayment must reference a confirmed expense transaction and a stable retry identity. The server rechecks outstanding principal and both revisions before replacing the unpaid schedule tail.";
+                        color: #91a5c1;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.prepayment-amount; placeholder-text: "Principal prepayment amount"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.prepayment-effective-installment; placeholder-text: "Effective installment number"; enabled: !root.busy; }
+                        Button {
+                            text: "Prepay & recast";
+                            enabled: !root.busy && root.selected-payment-source-id != "";
+                            clicked => {
+                                root.prepayment-requested(
+                                    root.selected-account-id,
+                                    root.selected-payment-source-id,
+                                    root.prepayment-amount,
+                                    root.prepayment-effective-installment
+                                );
+                            }
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.prepayment-amount; placeholder-text: "Principal prepayment amount"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.prepayment-effective-installment; placeholder-text: "Effective installment number"; enabled: !root.busy; }
+                        Button {
+                            text: "Prepay & recast";
+                            enabled: !root.busy && root.selected-payment-source-id != "";
+                            clicked => {
+                                root.prepayment-requested(
+                                    root.selected-account-id,
+                                    root.selected-payment-source-id,
+                                    root.prepayment-amount,
+                                    root.prepayment-effective-installment
+                                );
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Payment source: " + root.selected-payment-source-id;
+                        color: #91a5c1;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            if root.selected-account-id != "": Rectangle {
+                background: #101a2c;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: #26364f;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 9px;
+                    Text { text: "Reverse a payment allocation"; color: #edf5ff; font-size: 17px; font-weight: 650; }
+                    Text {
+                        text: "Reversals are append-only. Principal already captured by a recast basis cannot be reversed without a separately audited compensating schedule.";
+                        color: #91a5c1;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    LineEdit { width: 100%; height: 40px; text <=> root.reversal-allocation-id; placeholder-text: "Allocation UUID"; enabled: !root.busy; }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.reversal-amount; placeholder-text: "Reversal total"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.reversal-principal; placeholder-text: "Principal reversed"; enabled: !root.busy; }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.reversal-amount; placeholder-text: "Reversal total"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.reversal-principal; placeholder-text: "Principal reversed"; enabled: !root.busy; }
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.reversal-interest; placeholder-text: "Interest reversed"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.reversal-fees; placeholder-text: "Fees reversed"; enabled: !root.busy; }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.reversal-interest; placeholder-text: "Interest reversed"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.reversal-fees; placeholder-text: "Fees reversed"; enabled: !root.busy; }
+                    }
+                    LineEdit { width: 100%; height: 40px; text <=> root.reversal-reason; placeholder-text: "Required reversal reason"; enabled: !root.busy; }
+                    Button {
+                        text: "Request reversal";
+                        enabled: !root.busy && root.reversal-allocation-id != "" && root.reversal-reason != "";
+                        clicked => {
+                            root.reversal-requested(
+                                root.selected-account-id,
+                                root.reversal-allocation-id,
+                                root.reversal-amount,
+                                root.reversal-principal,
+                                root.reversal-interest,
+                                root.reversal-fees,
+                                root.reversal-reason
+                            );
+                        }
+                    }
+                }
+            }
+
+            if root.selected-account-id != "": Rectangle {
+                background: #101a2c;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: #26364f;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 9px;
+                    Text { text: "Budget commitment"; color: #edf5ff; font-size: 17px; font-weight: 650; }
+                    Text {
+                        text: "Only explicitly assigned planned commitments are remapped to replacement installments. Actual transaction spending is not copied or duplicated.";
+                        color: #91a5c1;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.budget-installment-id; placeholder-text: "Installment UUID"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.budget-id; placeholder-text: "Budget ID"; enabled: !root.busy; }
+                        LineEdit { width: 90px; height: 40px; text <=> root.budget-currency-code; placeholder-text: "Currency"; enabled: !root.busy; }
+                        Button {
+                            text: "Assign";
+                            enabled: !root.busy && root.budget-installment-id != "" && root.budget-id != "";
+                            clicked => {
+                                root.budget-assignment-requested(
+                                    root.selected-account-id,
+                                    root.budget-installment-id,
+                                    root.budget-id,
+                                    root.budget-currency-code
+                                );
+                            }
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.budget-installment-id; placeholder-text: "Installment UUID"; enabled: !root.busy; }
+                        LineEdit { horizontal-stretch: 1; height: 40px; text <=> root.budget-id; placeholder-text: "Budget ID"; enabled: !root.busy; }
+                        LineEdit { width: 90px; height: 40px; text <=> root.budget-currency-code; placeholder-text: "Currency"; enabled: !root.busy; }
+                        Button {
+                            text: "Assign";
+                            enabled: !root.busy && root.budget-installment-id != "" && root.budget-id != "";
+                            clicked => {
+                                root.budget-assignment-requested(
+                                    root.selected-account-id,
+                                    root.budget-installment-id,
+                                    root.budget-id,
+                                    root.budget-currency-code
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: #101a2c;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: #26364f;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 5px;
+                    Text { text: "EMI service status"; color: #edf5ff; font-size: 15px; font-weight: 650; }
+                    Text { text: root.status-text; color: #b4c3d9; wrap: word-wrap; }
+                    Text {
+                        text: "This screen is a UI stage: no loan, payment, reversal or budget operation is treated as successful until the typed EMI IPC and kernel handlers are connected.";
+                        color: #91a5c1;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
             }
         }
     }

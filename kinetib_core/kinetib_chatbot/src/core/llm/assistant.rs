@@ -206,7 +206,6 @@ pub async fn execute_assess_loan_async(args: Value) -> Result<Value, AppError> {
     Ok(json!({
         "approved": assessment.approved,
         "max_allowed_emi": assessment.max_allowed_emi,
-        "risk_score": assessment.risk_score,
         "reason": assessment.reason
     }))
 }
@@ -239,9 +238,9 @@ mod tests {
     async fn assess_loan_success() {
         let request = LoanRequest {
             monthly_income: 80_000.0,
+            joint_monthly_income: None,
             existing_emi: 10_000.0,
             requested_emi: 20_000.0,
-            credit_score: 750,
             purpose: LoanPurpose::Personal,
             is_joint: false,
         };

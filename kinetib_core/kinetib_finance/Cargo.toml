@@ -22,3 +22,7 @@ criterion = { version = "0.5", features = ["html_reports"] }
 [[bench]]
 name    = "finance_bench"
 harness = false
+
+[[bench]]
+name    = "emi_hot_path_bench"
+harness = false

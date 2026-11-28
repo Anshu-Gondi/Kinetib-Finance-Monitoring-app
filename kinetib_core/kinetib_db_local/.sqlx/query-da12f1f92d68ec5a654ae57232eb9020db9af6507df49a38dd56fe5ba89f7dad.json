@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT create_request_hash AS \"create_request_hash!: Vec<u8>\"\n                   FROM emi_accounts WHERE user_id=?1 AND sync_id=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "create_request_hash!: Vec<u8>",
+        "ordinal": 0,
+        "type_info": "Blob"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "da12f1f92d68ec5a654ae57232eb9020db9af6507df49a38dd56fe5ba89f7dad"
+}

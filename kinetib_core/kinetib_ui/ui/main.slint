@@ -3,6 +3,7 @@ import { SignupPage } from "pages/auth/SignupPage.slint";
 import { GoogleSignInPage } from "pages/auth/GoogleSignInPage.slint";
 import { AppNavigation } from "pages/app/AppNavigation.slint";
 import { PageArea } from "pages/app/PageArea.slint";
+import { EmiAccountRow, EmiInstallmentRow, EmiPaymentSourceRow } from "pages/app/EmiPage.slint";
 
 export component MainWindow inherits Window {
     title: "FinTally";
@@ -40,6 +41,18 @@ export component MainWindow inherits Window {
     in-out property <bool> voice-active: false;
     in-out property <bool> local-only-mode: true;
     in-out property <[string]> budget-rows: [];
+    // ModelRc-backed rows are shared by reference between the window, PageArea
+    // and EmiPage. Moving rows into VecModel avoids duplicate financial DTO Vecs.
+    in-out property <[EmiAccountRow]> emi-account-rows: [];
+    in-out property <[EmiInstallmentRow]> emi-installment-rows: [];
+    in-out property <[EmiPaymentSourceRow]> emi-payment-source-rows: [];
+    in-out property <string> emi-selected-account-id: "";
+    in-out property <string> emi-selected-account-name: "Select a loan account";
+    in-out property <string> emi-selected-account-outstanding: "—";
+    in-out property <string> emi-selected-account-installment: "—";
+    in-out property <string> emi-selected-account-rate: "—";
+    in-out property <string> emi-selected-account-revision: "—";
+    in-out property <string> emi-status-text: "EMI IPC integration is being prepared.";
     in-out property <bool> budget-editor-open: false;
     in-out property <string> budget-edit-id: "";
     in-out property <string> budget-edit-revision: "";
@@ -88,6 +101,15 @@ export component MainWindow inherits Window {
     callback budget-delete-requested(int);
     callback budget-delete-confirmed(string, string);
     callback budget-delete-cancelled();
+    callback emi-refresh-requested();
+    callback emi-account-selected(string);
+    callback emi-create-account-requested(string, string, string, string, string, string, string, string, string, string, string, string, string, string, string);
+    callback emi-installment-selected(string);
+    callback emi-payment-source-selected(string);
+    callback emi-payment-requested(string, string, string, string, string, string, string);
+    callback emi-prepayment-requested(string, string, string, string);
+    callback emi-reversal-requested(string, string, string, string, string, string, string);
+    callback emi-budget-assignment-requested(string, string, string, string);
     callback clear-local-session-requested();
     // These callbacks are wired to the existing versioned IPC client.
     callback signup-requested(string, string, bool);
@@ -212,6 +234,16 @@ export component MainWindow inherits Window {
                 budget-delete-confirmation-open <=> root.budget-delete-confirmation-open;
                 budget-delete-id <=> root.budget-delete-id;
                 budget-delete-revision <=> root.budget-delete-revision;
+                emi-account-rows <=> root.emi-account-rows;
+                emi-installment-rows <=> root.emi-installment-rows;
+                emi-payment-source-rows <=> root.emi-payment-source-rows;
+                emi-selected-account-id <=> root.emi-selected-account-id;
+                emi-selected-account-name <=> root.emi-selected-account-name;
+                emi-selected-account-outstanding <=> root.emi-selected-account-outstanding;
+                emi-selected-account-installment <=> root.emi-selected-account-installment;
+                emi-selected-account-rate <=> root.emi-selected-account-rate;
+                emi-selected-account-revision <=> root.emi-selected-account-revision;
+                emi-status-text <=> root.emi-status-text;
                 busy <=> root.busy;
                 chat-message-input <=> root.chat-message-input;
                 voice-active <=> root.voice-active;
@@ -251,6 +283,25 @@ export component MainWindow inherits Window {
                 budget-delete-requested(index) => { root.budget-delete-requested(index); }
                 budget-delete-confirmed(id, revision) => { root.budget-delete-confirmed(id, revision); }
                 budget-delete-cancelled => { root.budget-delete-cancelled(); }
+                emi-refresh-requested => { root.emi-refresh-requested(); }
+                emi-account-selected(id) => { root.emi-account-selected(id); }
+                emi-create-account-requested(kind, currency, exponent, principal, rate, apr, tenure, method, behavior, benchmark, compounds, upfront, monthly, first_due, rate_resets) => {
+                    root.emi-create-account-requested(kind, currency, exponent, principal, rate, apr, tenure, method, behavior, benchmark, compounds, upfront, monthly, first_due, rate_resets);
+                }
+                emi-installment-selected(id) => { root.emi-installment-selected(id); }
+                emi-payment-source-selected(id) => { root.emi-payment-source-selected(id); }
+                emi-payment-requested(account, installment, transaction, amount, principal, interest, fees) => {
+                    root.emi-payment-requested(account, installment, transaction, amount, principal, interest, fees);
+                }
+                emi-prepayment-requested(account, transaction, amount, effective_installment) => {
+                    root.emi-prepayment-requested(account, transaction, amount, effective_installment);
+                }
+                emi-reversal-requested(account, allocation, amount, principal, interest, fees, reason) => {
+                    root.emi-reversal-requested(account, allocation, amount, principal, interest, fees, reason);
+                }
+                emi-budget-assignment-requested(account, installment, budget, currency) => {
+                    root.emi-budget-assignment-requested(account, installment, budget, currency);
+                }
                 chat-send-requested(message) => { root.chat-send-requested(message); }
                 vision-requested => { root.vision-requested(); }
                 voice-start-requested => { root.voice-start-requested(); }
@@ -328,6 +379,16 @@ export component MainWindow inherits Window {
                 budget-delete-confirmation-open <=> root.budget-delete-confirmation-open;
                 budget-delete-id <=> root.budget-delete-id;
                 budget-delete-revision <=> root.budget-delete-revision;
+                emi-account-rows <=> root.emi-account-rows;
+                emi-installment-rows <=> root.emi-installment-rows;
+                emi-payment-source-rows <=> root.emi-payment-source-rows;
+                emi-selected-account-id <=> root.emi-selected-account-id;
+                emi-selected-account-name <=> root.emi-selected-account-name;
+                emi-selected-account-outstanding <=> root.emi-selected-account-outstanding;
+                emi-selected-account-installment <=> root.emi-selected-account-installment;
+                emi-selected-account-rate <=> root.emi-selected-account-rate;
+                emi-selected-account-revision <=> root.emi-selected-account-revision;
+                emi-status-text <=> root.emi-status-text;
                 busy <=> root.busy;
                 chat-message-input <=> root.chat-message-input;
                 voice-active <=> root.voice-active;
@@ -367,6 +428,25 @@ export component MainWindow inherits Window {
                 budget-delete-requested(index) => { root.budget-delete-requested(index); }
                 budget-delete-confirmed(id, revision) => { root.budget-delete-confirmed(id, revision); }
                 budget-delete-cancelled => { root.budget-delete-cancelled(); }
+                emi-refresh-requested => { root.emi-refresh-requested(); }
+                emi-account-selected(id) => { root.emi-account-selected(id); }
+                emi-create-account-requested(kind, currency, exponent, principal, rate, apr, tenure, method, behavior, benchmark, compounds, upfront, monthly, first_due, rate_resets) => {
+                    root.emi-create-account-requested(kind, currency, exponent, principal, rate, apr, tenure, method, behavior, benchmark, compounds, upfront, monthly, first_due, rate_resets);
+                }
+                emi-installment-selected(id) => { root.emi-installment-selected(id); }
+                emi-payment-source-selected(id) => { root.emi-payment-source-selected(id); }
+                emi-payment-requested(account, installment, transaction, amount, principal, interest, fees) => {
+                    root.emi-payment-requested(account, installment, transaction, amount, principal, interest, fees);
+                }
+                emi-prepayment-requested(account, transaction, amount, effective_installment) => {
+                    root.emi-prepayment-requested(account, transaction, amount, effective_installment);
+                }
+                emi-reversal-requested(account, allocation, amount, principal, interest, fees, reason) => {
+                    root.emi-reversal-requested(account, allocation, amount, principal, interest, fees, reason);
+                }
+                emi-budget-assignment-requested(account, installment, budget, currency) => {
+                    root.emi-budget-assignment-requested(account, installment, budget, currency);
+                }
                 chat-send-requested(message) => { root.chat-send-requested(message); }
                 vision-requested => { root.vision-requested(); }
                 voice-start-requested => { root.voice-start-requested(); }

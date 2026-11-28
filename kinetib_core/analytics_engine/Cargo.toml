@@ -23,3 +23,6 @@ rand_distr = "0.4"
 bson       = "2.11"
 futures    = "0.3"
 time = { version = "0.3", features = ["formatting", "parsing"] }
+
+[dependencies.kinetib_finance]
+path = "../kinetib_finance"

@@ -1,0 +1,104 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO transactions\n            (user_id, name, price, description, datetime, category, is_recurring,\n             recurring_frequency, receipt_url, sync_id)\n        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)\n        RETURNING\n            id AS \"id!\",\n            sync_id AS \"sync_id!: String\",\n            revision AS \"revision!\",\n            CASE WHEN length(CAST(name AS BLOB)) <= 128 THEN name ELSE NULL END AS \"name?: String\",\n            (length(CAST(name AS BLOB)) <= 128) AS \"name_within_limit!: bool\",\n            price AS \"price!\",\n            CASE WHEN length(CAST(description AS BLOB)) <= 512 THEN description ELSE NULL END AS \"description?: String\",\n            (length(CAST(description AS BLOB)) <= 512) AS \"description_within_limit!: bool\",\n            datetime AS \"datetime_unix_seconds!\",\n            CASE WHEN length(CAST(category AS BLOB)) <= 64 THEN category ELSE NULL END AS \"category?: String\",\n            (length(CAST(category AS BLOB)) <= 64) AS \"category_within_limit!: bool\",\n            is_recurring AS \"is_recurring!: bool\",\n            recurring_frequency AS \"recurring_frequency?: String\",\n            CASE WHEN receipt_url IS NULL OR length(CAST(receipt_url AS BLOB)) <= 512 THEN receipt_url ELSE NULL END AS \"receipt_url?: String\",\n            (receipt_url IS NULL OR length(CAST(receipt_url AS BLOB)) <= 512) AS \"receipt_url_within_limit!: bool\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "sync_id!: String",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "revision!",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "name?: String",
+        "ordinal": 3,
+        "type_info": "Null"
+      },
+      {
+        "name": "name_within_limit!: bool",
+        "ordinal": 4,
+        "type_info": "Null"
+      },
+      {
+        "name": "price!",
+        "ordinal": 5,
+        "type_info": "Float"
+      },
+      {
+        "name": "description?: String",
+        "ordinal": 6,
+        "type_info": "Null"
+      },
+      {
+        "name": "description_within_limit!: bool",
+        "ordinal": 7,
+        "type_info": "Null"
+      },
+      {
+        "name": "datetime_unix_seconds!",
+        "ordinal": 8,
+        "type_info": "Integer"
+      },
+      {
+        "name": "category?: String",
+        "ordinal": 9,
+        "type_info": "Null"
+      },
+      {
+        "name": "category_within_limit!: bool",
+        "ordinal": 10,
+        "type_info": "Null"
+      },
+      {
+        "name": "is_recurring!: bool",
+        "ordinal": 11,
+        "type_info": "Integer"
+      },
+      {
+        "name": "recurring_frequency?: String",
+        "ordinal": 12,
+        "type_info": "Text"
+      },
+      {
+        "name": "receipt_url?: String",
+        "ordinal": 13,
+        "type_info": "Null"
+      },
+      {
+        "name": "receipt_url_within_limit!: bool",
+        "ordinal": 14,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      null,
+      null,
+      false,
+      null,
+      null,
+      false,
+      null,
+      null,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "54fe18aa039d289b4941d51f6b344040a3950f193a5001c1c10bf83dba752778"
+}

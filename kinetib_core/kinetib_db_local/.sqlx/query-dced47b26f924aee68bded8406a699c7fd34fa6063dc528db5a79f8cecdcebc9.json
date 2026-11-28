@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT h.event_id AS \"event_id!: String\",\n               h.effective_installment AS \"effective_installment!\",\n               h.annual_rate_bps AS \"annual_rate_bps!\",\n               h.event_kind AS \"event_kind!: String\",\n               h.recorded_at_unix AS \"recorded_at_unix!\"\n        FROM emi_rate_history AS h\n        JOIN emi_accounts AS a\n          ON a.user_id = h.user_id AND a.id = h.account_id\n        WHERE h.user_id = ?1 AND a.sync_id = ?2\n        ORDER BY h.recorded_at_unix ASC, h.effective_installment ASC, h.event_id ASC\n        LIMIT 25\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "event_id!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "effective_installment!",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "annual_rate_bps!",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "event_kind!: String",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "recorded_at_unix!",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "dced47b26f924aee68bded8406a699c7fd34fa6063dc528db5a79f8cecdcebc9"
+}

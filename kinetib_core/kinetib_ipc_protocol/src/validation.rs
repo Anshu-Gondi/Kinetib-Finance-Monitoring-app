@@ -4,9 +4,14 @@
 //! storage. Those decisions belong to the kernel/application layer.
 
 use crate::auth_limits::{
-    MAX_AUTH_PASSWORD_BYTES, MAX_GOOGLE_ID_TOKEN_BYTES, MIN_SIGNUP_PASSWORD_BYTES,
+    GOOGLE_NONCE_HEX_BYTES, MAX_AUTH_PASSWORD_BYTES, MAX_DISPLAY_NAME_BYTES,
+    MAX_GOOGLE_ID_TOKEN_BYTES, MIN_SIGNUP_PASSWORD_BYTES,
 };
 use crate::command::Command;
+use crate::dto::cloud_sync::{
+    valid_conflict_resolution, valid_ipc_sync_operations, valid_pull_limit,
+    valid_register_cloud_device,
+};
 use crate::dto::{CreateTransactionRequest, FieldChange, UpdateTransactionRequest};
 use crate::envelope::RequestEnvelope;
 use crate::limits::{MAX_EMAIL_BYTES, MAX_PAGE, MAX_PAGE_SIZE, MAX_SESSION_TOKEN_BYTES};
@@ -20,12 +25,22 @@ pub enum RequestValidationError {
     UnexpectedSessionToken,
     InvalidCredentialsPayload,
     InvalidGoogleCredential,
+    InvalidDisplayName,
+    InvalidGoogleNonce,
+    InvalidRefreshToken,
+    InvalidDeviceId,
     MissingSessionToken,
     InvalidSessionToken,
     InvalidPagination,
     InvalidTransactionPayload,
     InvalidBudgetPayload,
     InvalidFeedbackPayload,
+    InvalidFeedbackSubmissionId,
+    InvalidCloudDevicePayload,
+    InvalidSyncOperationBatch,
+    InvalidSyncPullLimit,
+    InvalidSyncOperationId,
+    InvalidConflictResolution,
 }
 
 impl RequestEnvelope {
@@ -43,9 +58,15 @@ impl RequestEnvelope {
                 validate_email_password(email, password, false)?;
             }
             Command::SignUp {
-                email, password, ..
+                display_name,
+                email,
+                password,
+                ..
             } => {
                 validate_unauthenticated_envelope(self)?;
+                if !valid_display_name(display_name) {
+                    return Err(RequestValidationError::InvalidDisplayName);
+                }
                 validate_email_password(email, password, true)?;
             }
             Command::LoginWithStorage {
@@ -54,10 +75,36 @@ impl RequestEnvelope {
                 validate_unauthenticated_envelope(self)?;
                 validate_email_password(email, password, false)?;
             }
-            Command::GoogleSignIn { id_token, .. } | Command::GoogleSignUp { id_token, .. } => {
+            Command::BeginGoogleAuthentication => {
                 validate_unauthenticated_envelope(self)?;
+            }
+            Command::GoogleSignIn {
+                id_token,
+                nonce,
+                storage_mode,
+            }
+            | Command::GoogleSignUp {
+                id_token,
+                nonce,
+                storage_mode,
+            } => {
+                validate_unauthenticated_envelope(self)?;
+                if *storage_mode != crate::dto::StorageMode::CloudSync {
+                    return Err(RequestValidationError::InvalidGoogleCredential);
+                }
                 if !is_compact_jwt(id_token) || id_token.len() > MAX_GOOGLE_ID_TOKEN_BYTES {
                     return Err(RequestValidationError::InvalidGoogleCredential);
+                }
+                if !valid_google_nonce(nonce) {
+                    return Err(RequestValidationError::InvalidGoogleNonce);
+                }
+            }
+            Command::RefreshSession { refresh_token } => {
+                validate_unauthenticated_envelope(self)?;
+                if refresh_token.len() != 64
+                    || !refresh_token.bytes().all(|byte| byte.is_ascii_hexdigit())
+                {
+                    return Err(RequestValidationError::InvalidRefreshToken);
                 }
             }
             Command::Logout
@@ -71,12 +118,70 @@ impl RequestEnvelope {
             | Command::CreateBudget { .. }
             | Command::UpdateBudget { .. }
             | Command::DeleteBudget { .. }
-            | Command::SubmitFeedback { .. } => {
+            | Command::SubmitFeedback { .. }
+            | Command::GetFeedbackStatus { .. }
+            | Command::GetCloudStatus
+            | Command::RegisterCloudDevice { .. }
+            | Command::BeginSynchronization { .. }
+            | Command::PushSyncOperations { .. }
+            | Command::PullSyncChanges { .. }
+            | Command::AcknowledgeSyncCursor { .. }
+            | Command::GetSyncOperationResult { .. }
+            | Command::ResolveSyncConflict { .. }
+            | Command::SwitchToLocalOnly
+            | Command::LinkGoogleIdentity { .. }
+            | Command::RevokeCloudDevice { .. } => {
                 validate_session_token(self.session_token.as_deref())?;
                 match &self.command {
+                    Command::LinkGoogleIdentity { id_token, nonce } => {
+                        if !is_compact_jwt(id_token) || id_token.len() > MAX_GOOGLE_ID_TOKEN_BYTES {
+                            return Err(RequestValidationError::InvalidGoogleCredential);
+                        }
+                        if !valid_google_nonce(nonce) {
+                            return Err(RequestValidationError::InvalidGoogleNonce);
+                        }
+                    }
+                    Command::RevokeCloudDevice { device_id } => {
+                        if device_id.is_nil() {
+                            return Err(RequestValidationError::InvalidDeviceId);
+                        }
+                    }
                     Command::SubmitFeedback { submission } => {
                         if !valid_feedback_submission(submission) {
                             return Err(RequestValidationError::InvalidFeedbackPayload);
+                        }
+                    }
+                    Command::GetFeedbackStatus { submission_id } => {
+                        if submission_id.is_nil() {
+                            return Err(RequestValidationError::InvalidFeedbackSubmissionId);
+                        }
+                    }
+                    Command::RegisterCloudDevice { registration } => {
+                        if !valid_register_cloud_device(registration) {
+                            return Err(RequestValidationError::InvalidCloudDevicePayload);
+                        }
+                    }
+                    Command::PushSyncOperations { operations } => {
+                        if !valid_ipc_sync_operations(operations) {
+                            return Err(RequestValidationError::InvalidSyncOperationBatch);
+                        }
+                    }
+                    Command::PullSyncChanges { limit, .. } => {
+                        if !valid_pull_limit(*limit) {
+                            return Err(RequestValidationError::InvalidSyncPullLimit);
+                        }
+                    }
+                    Command::GetSyncOperationResult { operation_id } => {
+                        if operation_id.is_nil() {
+                            return Err(RequestValidationError::InvalidSyncOperationId);
+                        }
+                    }
+                    Command::ResolveSyncConflict {
+                        conflict_id,
+                        resolution,
+                    } => {
+                        if !valid_conflict_resolution(*conflict_id, resolution) {
+                            return Err(RequestValidationError::InvalidConflictResolution);
                         }
                     }
                     Command::ListTransactions { page, page_size } => {
@@ -138,6 +243,17 @@ impl RequestEnvelope {
         }
         Ok(())
     }
+}
+
+fn valid_display_name(value: &str) -> bool {
+    let value = value.trim();
+    !value.is_empty()
+        && value.len() <= MAX_DISPLAY_NAME_BYTES
+        && !value.chars().any(char::is_control)
+}
+
+fn valid_google_nonce(value: &str) -> bool {
+    value.len() == GOOGLE_NONCE_HEX_BYTES && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn valid_feedback_submission(value: &FeedbackSubmissionRequest) -> bool {
@@ -362,6 +478,7 @@ mod tests {
     fn accepts_local_signup_at_the_minimum_password_length() {
         let request = request(
             Command::SignUp {
+                display_name: "Private User".into(),
                 email: "private@example.com".into(),
                 password: "12345678".into(),
                 storage_mode: StorageMode::LocalOnly,
@@ -375,6 +492,7 @@ mod tests {
     fn signup_rejects_passwords_below_policy_minimum() {
         let request = request(
             Command::SignUp {
+                display_name: "Private User".into(),
                 email: "private@example.com".into(),
                 password: "short".into(),
                 storage_mode: StorageMode::LocalOnly,
@@ -402,7 +520,8 @@ mod tests {
         let good = request(
             Command::GoogleSignIn {
                 id_token: "header.payload.signature".into(),
-                storage_mode: StorageMode::LocalOnly,
+                nonce: "a".repeat(64),
+                storage_mode: StorageMode::CloudSync,
             },
             None,
         );
@@ -410,7 +529,8 @@ mod tests {
         let signup = request(
             Command::GoogleSignUp {
                 id_token: "header.payload.signature".into(),
-                storage_mode: StorageMode::LocalOnly,
+                nonce: "b".repeat(64),
+                storage_mode: StorageMode::CloudSync,
             },
             None,
         );
@@ -418,6 +538,7 @@ mod tests {
         let bad = request(
             Command::GoogleSignIn {
                 id_token: "not-a-token".into(),
+                nonce: "c".repeat(64),
                 storage_mode: StorageMode::CloudSync,
             },
             None,
@@ -721,6 +842,119 @@ mod feedback_validation_tests {
         assert_eq!(
             envelope(submission, Some("opaque-session-token")).validate(),
             Err(RequestValidationError::InvalidFeedbackPayload),
+        );
+    }
+
+    #[test]
+    fn protocol_v5_commands_require_an_authenticated_session() {
+        let commands = [
+            Command::GetCloudStatus,
+            Command::BeginSynchronization {
+                after_cursor: kinetib_sync_domain::ChangeCursor::START,
+            },
+            Command::SwitchToLocalOnly,
+        ];
+        for command in commands {
+            let request = RequestEnvelope {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id: 1,
+                session_token: None,
+                command,
+            };
+            assert_eq!(
+                request.validate(),
+                Err(RequestValidationError::MissingSessionToken)
+            );
+        }
+    }
+
+    #[test]
+    fn protocol_v5_rejects_nil_feedback_operation_device_and_conflict_ids() {
+        use kinetib_sync_domain::{ConflictId, OperationId};
+        use uuid::Uuid;
+
+        let request = |command| RequestEnvelope {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: 1,
+            session_token: Some("valid-session-token".into()),
+            command,
+        };
+        assert_eq!(
+            request(Command::GetFeedbackStatus {
+                submission_id: Uuid::nil()
+            })
+            .validate(),
+            Err(RequestValidationError::InvalidFeedbackSubmissionId),
+        );
+        assert_eq!(
+            request(Command::GetSyncOperationResult {
+                operation_id: OperationId::from_uuid(Uuid::nil()),
+            })
+            .validate(),
+            Err(RequestValidationError::InvalidSyncOperationId),
+        );
+        assert_eq!(
+            request(Command::ResolveSyncConflict {
+                conflict_id: ConflictId::from_uuid(Uuid::nil()),
+                resolution: kinetib_sync_domain::ConflictResolution::AcceptCloud,
+            })
+            .validate(),
+            Err(RequestValidationError::InvalidConflictResolution),
+        );
+    }
+
+    #[test]
+    fn maximum_bounded_sync_batch_fits_the_existing_request_envelope() {
+        use crate::limits::{
+            MAX_IPC_SYNC_BATCH_PAYLOAD_BYTES, MAX_REQUEST_PAYLOAD_BYTES, MAX_SESSION_TOKEN_BYTES,
+        };
+        use kinetib_cloud_domain::CloudDeviceId;
+        use kinetib_sync_domain::{
+            OperationId, OperationKind, RecordId, RecordKey, RecordKind, SyncOperation, SyncPayload,
+        };
+
+        let device_id = CloudDeviceId::new();
+        let payload_size = MAX_IPC_SYNC_BATCH_PAYLOAD_BYTES / 4;
+        let operations = (0..4)
+            .map(|_| {
+                SyncOperation::new(
+                    OperationId::new(),
+                    RecordKey::new(RecordKind::Transaction, RecordId::new()).unwrap(),
+                    device_id,
+                    OperationKind::Create,
+                    None,
+                    1_800_000_000,
+                    SyncPayload::new(vec![b'x'; payload_size]).unwrap(),
+                )
+                .unwrap()
+            })
+            .collect();
+        let request = RequestEnvelope {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: 1,
+            session_token: Some("t".repeat(MAX_SESSION_TOKEN_BYTES)),
+            command: Command::PushSyncOperations { operations },
+        };
+
+        assert_eq!(request.validate(), Ok(()));
+        let encoded = crate::encode_payload(&request).expect("encode bounded sync batch");
+        assert!(encoded.len() <= MAX_REQUEST_PAYLOAD_BYTES);
+    }
+
+    #[test]
+    fn protocol_v5_pull_limit_is_limited_by_the_response_frame_budget() {
+        let request = RequestEnvelope {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: 1,
+            session_token: Some("valid-session-token".into()),
+            command: Command::PullSyncChanges {
+                after_cursor: kinetib_sync_domain::ChangeCursor::START,
+                limit: 3,
+            },
+        };
+        assert_eq!(
+            request.validate(),
+            Err(RequestValidationError::InvalidSyncPullLimit)
         );
     }
 }

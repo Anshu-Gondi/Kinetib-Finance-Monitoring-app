@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n               SELECT 1\n               FROM emi_payment_allocations p\n               JOIN emi_installments i ON i.user_id=p.user_id AND i.id=p.installment_id\n               WHERE i.user_id=?1 AND i.account_id=?2\n                 AND i.schedule_revision=?3 AND i.installment_number>=?4\n                 AND i.is_active=1\n           ) AS \"has_allocations!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "has_allocations!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8a2e74a754697efccfceb8435bdb95574ef846753c6f291ffc7685a051bea43c"
+}

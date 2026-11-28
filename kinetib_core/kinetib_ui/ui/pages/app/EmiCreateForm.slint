@@ -1,0 +1,356 @@
+import { Button, ComboBox, LineEdit } from "std-widgets.slint";
+
+/// Loan creation form. Form strings stay local to this component and are
+/// transferred only when the user submits; Rust performs strict validation.
+export component EmiCreateForm inherits Rectangle {
+    background: transparent;
+    in property <bool> busy: false;
+    in-out property <bool> open: false;
+    in-out property <string> form-loan-kind: "Personal";
+    in-out property <string> form-currency-code: "INR";
+    in-out property <string> form-currency-exponent: "2";
+    in-out property <string> form-principal: "";
+    in-out property <string> form-annual-rate: "";
+    in-out property <string> form-apr: "";
+    in-out property <string> form-rate-resets: "";
+    in-out property <string> form-tenure-months: "";
+    in-out property <string> form-interest-method: "Reducing balance";
+    in-out property <string> form-rate-behavior: "Fixed";
+    in-out property <string> form-benchmark: "None";
+    in-out property <string> form-compounds-per-year: "12";
+    in-out property <string> form-upfront-fee: "0";
+    in-out property <string> form-monthly-fee: "0";
+    in-out property <string> form-first-due-date: "";
+
+    callback create-requested(string, string, string, string, string, string, string, string, string, string, string, string, string, string, string);
+
+    if root.open: Rectangle {
+                background: #101a2c;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: #31435f;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: "Create loan schedule";
+                        color: #edf5ff;
+                        font-size: 19px;
+                        font-weight: 650;
+                    }
+                    Text {
+                        text: "Enter monetary values in major currency units. The Rust request adapter must parse decimals into checked integer minor units; floating-point money is not accepted.";
+                        color: #91a5c1;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["Personal", "Home", "Vehicle", "Education", "Business", "Medical", "Other"];
+                            current-value <=> root.form-loan-kind;
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            width: 90px;
+                            height: 40px;
+                            text <=> root.form-currency-code;
+                            placeholder-text: "Currency";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            width: 70px;
+                            height: 40px;
+                            text <=> root.form-currency-exponent;
+                            placeholder-text: "Decimals";
+                            enabled: !root.busy;
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["Personal", "Home", "Vehicle", "Education", "Business", "Medical", "Other"];
+                            current-value <=> root.form-loan-kind;
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            width: 90px;
+                            height: 40px;
+                            text <=> root.form-currency-code;
+                            placeholder-text: "Currency";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            width: 70px;
+                            height: 40px;
+                            text <=> root.form-currency-exponent;
+                            placeholder-text: "Decimals";
+                            enabled: !root.busy;
+                        }
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-principal;
+                            placeholder-text: "Principal amount";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-annual-rate;
+                            placeholder-text: "Nominal annual rate (%)";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-tenure-months;
+                            placeholder-text: "Tenure (months)";
+                            enabled: !root.busy;
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-principal;
+                            placeholder-text: "Principal amount";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-annual-rate;
+                            placeholder-text: "Nominal annual rate (%)";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-tenure-months;
+                            placeholder-text: "Tenure (months)";
+                            enabled: !root.busy;
+                        }
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["Reducing balance", "Simple", "Compound", "Add-on", "Discounted upfront"];
+                            current-value <=> root.form-interest-method;
+                            enabled: !root.busy;
+                        }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["Fixed", "Variable"];
+                            current-value <=> root.form-rate-behavior;
+                            enabled: !root.busy;
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["Reducing balance", "Simple", "Compound", "Add-on", "Discounted upfront"];
+                            current-value <=> root.form-interest-method;
+                            enabled: !root.busy;
+                        }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["Fixed", "Variable"];
+                            current-value <=> root.form-rate-behavior;
+                            enabled: !root.busy;
+                        }
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["None", "Prime", "User defined"];
+                            current-value <=> root.form-benchmark;
+                            enabled: !root.busy && root.form-rate-behavior == "Variable";
+                        }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["1", "2", "4", "12"];
+                            current-value <=> root.form-compounds-per-year;
+                            enabled: !root.busy && root.form-interest-method == "Compound";
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-apr;
+                            placeholder-text: "APR % (optional)";
+                            enabled: !root.busy;
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["None", "Prime", "User defined"];
+                            current-value <=> root.form-benchmark;
+                            enabled: !root.busy && root.form-rate-behavior == "Variable";
+                        }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            model: ["1", "2", "4", "12"];
+                            current-value <=> root.form-compounds-per-year;
+                            enabled: !root.busy && root.form-interest-method == "Compound";
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-apr;
+                            placeholder-text: "APR % (optional)";
+                            enabled: !root.busy;
+                        }
+                    }
+                    LineEdit {
+                        width: 100%;
+                        height: 40px;
+                        text <=> root.form-rate-resets;
+                        placeholder-text: "Optional manual rate resets (installment=rate%, max 24)";
+                        enabled: !root.busy && root.form-rate-behavior == "Variable";
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-upfront-fee;
+                            placeholder-text: "Upfront fee";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-monthly-fee;
+                            placeholder-text: "Monthly fee";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-first-due-date;
+                            placeholder-text: "First due date (YYYY-MM-DD)";
+                            enabled: !root.busy;
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-upfront-fee;
+                            placeholder-text: "Upfront fee";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-monthly-fee;
+                            placeholder-text: "Monthly fee";
+                            enabled: !root.busy;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            text <=> root.form-first-due-date;
+                            placeholder-text: "First due date (YYYY-MM-DD)";
+                            enabled: !root.busy;
+                        }
+                    }
+                    if root.width < 560px: VerticalLayout {
+
+                        spacing: 8px;
+                        Button {
+                            text: root.busy ? "Creating…" : "Create schedule";
+                            enabled: !root.busy;
+                            clicked => {
+                                root.create-requested(
+                                    root.form-loan-kind,
+                                    root.form-currency-code,
+                                    root.form-currency-exponent,
+                                    root.form-principal,
+                                    root.form-annual-rate,
+                                    root.form-apr,
+                                    root.form-tenure-months,
+                                    root.form-interest-method,
+                                    root.form-rate-behavior,
+                                    root.form-benchmark,
+                                    root.form-compounds-per-year,
+                                    root.form-upfront-fee,
+                                    root.form-monthly-fee,
+                                    root.form-first-due-date,
+                                    root.form-rate-resets
+                                );
+                            }
+                        }
+                        Button {
+                            text: "Cancel";
+                            enabled: !root.busy;
+                            clicked => { root.open = false; }
+                        }
+                    }
+if root.width >= 560px: HorizontalLayout {
+
+                        spacing: 8px;
+                        Button {
+                            text: root.busy ? "Creating…" : "Create schedule";
+                            enabled: !root.busy;
+                            clicked => {
+                                root.create-requested(
+                                    root.form-loan-kind,
+                                    root.form-currency-code,
+                                    root.form-currency-exponent,
+                                    root.form-principal,
+                                    root.form-annual-rate,
+                                    root.form-apr,
+                                    root.form-tenure-months,
+                                    root.form-interest-method,
+                                    root.form-rate-behavior,
+                                    root.form-benchmark,
+                                    root.form-compounds-per-year,
+                                    root.form-upfront-fee,
+                                    root.form-monthly-fee,
+                                    root.form-first-due-date,
+                                    root.form-rate-resets
+                                );
+                            }
+                        }
+                        Button {
+                            text: "Cancel";
+                            enabled: !root.busy;
+                            clicked => { root.open = false; }
+                        }
+                    }
+                }
+            }
+}

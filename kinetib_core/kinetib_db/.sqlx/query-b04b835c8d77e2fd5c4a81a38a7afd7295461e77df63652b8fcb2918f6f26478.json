@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.user_id AS \"user_id!\", a.sync_id AS \"account_sync_id!\",\n                      i.sync_id AS \"installment_sync_id?\", a0.transaction_sync_id AS \"transaction_sync_id!\",\n                      a0.allocation_kind AS \"allocation_kind!\", a0.effective_installment AS \"effective_installment!\",\n                      a0.amount_minor AS \"amount_minor!\", a0.principal_paid_minor AS \"principal_paid_minor!\",\n                      a0.interest_paid_minor AS \"interest_paid_minor!\", a0.fees_paid_minor AS \"fees_paid_minor!\",\n                      a0.created_at_unix AS \"created_at_unix!\"\n               FROM public.emi_payment_allocations a0\n               JOIN public.emi_accounts a ON a.id=a0.account_id AND a.user_id=a0.user_id\n               LEFT JOIN public.emi_installments i ON i.id=a0.installment_id AND i.user_id=a0.user_id\n               WHERE a0.allocation_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "account_sync_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "installment_sync_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "transaction_sync_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "allocation_kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "effective_installment!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 6,
+        "name": "amount_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 7,
+        "name": "principal_paid_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 8,
+        "name": "interest_paid_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 9,
+        "name": "fees_paid_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at_unix!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b04b835c8d77e2fd5c4a81a38a7afd7295461e77df63652b8fcb2918f6f26478"
+}

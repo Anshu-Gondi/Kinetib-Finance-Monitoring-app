@@ -1,0 +1,68 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            b.id AS \"id!\",\n            b.category AS \"category!\",\n            b.amount_minor_units AS \"amount_minor_units!\",\n            CAST(COALESCE((\n                SELECT COALESCE(SUM(CAST(ROUND(ABS(t.price) * 100.0) AS INTEGER)), 0)\n                FROM transactions AS t\n                WHERE t.user_id = b.user_id\n                  AND t.price < 0\n                  AND t.datetime >= b.period_start_unix\n                  AND (b.period_end_unix IS NULL OR t.datetime <= b.period_end_unix)\n                  AND (b.category = 'Overall' OR t.category = b.category)\n            ), 0) AS INTEGER) AS \"spent_minor_units!: i64\",\n            CAST(COALESCE((\n                SELECT SUM(MAX(\n                    c.amount_minor\n                    - (\n                        COALESCE((SELECT SUM(a.amount_minor)\n                                  FROM emi_payment_allocations a\n                                  WHERE a.user_id = c.user_id AND a.installment_id = i.id), 0)\n                        - COALESCE((SELECT SUM(r.amount_minor)\n                                    FROM emi_payment_allocation_reversals r\n                                    JOIN emi_payment_allocations ra USING (allocation_id)\n                                    WHERE ra.user_id = c.user_id AND ra.installment_id = i.id), 0)\n                    ),\n                    0\n                ))\n                FROM emi_budget_commitments c\n                JOIN emi_installments i ON i.user_id = c.user_id AND i.id = c.installment_id\n                WHERE c.user_id = b.user_id AND c.budget_id = b.id\n                  AND c.is_active = 1 AND i.is_active = 1\n                  AND i.due_epoch_day * 86400 >= b.period_start_unix\n                  AND (b.period_end_unix IS NULL OR i.due_epoch_day * 86400 <= b.period_end_unix)\n            ), 0) AS INTEGER) AS \"planned_commitment_minor_units!: i64\",\n            b.period_start_unix AS \"period_start_unix!\",\n            b.period_end_unix AS \"period_end_unix?\",\n            (b.is_active != 0) AS \"is_active!: bool\",\n            b.revision AS \"revision!\"\n        FROM budget_allocations AS b\n        WHERE b.user_id = ?1\n        ORDER BY b.is_active DESC, b.period_start_unix DESC, b.id DESC\n        LIMIT ?2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "category!",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "amount_minor_units!",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "spent_minor_units!: i64",
+        "ordinal": 3,
+        "type_info": "Null"
+      },
+      {
+        "name": "planned_commitment_minor_units!: i64",
+        "ordinal": 4,
+        "type_info": "Null"
+      },
+      {
+        "name": "period_start_unix!",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "period_end_unix?",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "is_active!: bool",
+        "ordinal": 7,
+        "type_info": "Null"
+      },
+      {
+        "name": "revision!",
+        "ordinal": 8,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      null,
+      null,
+      false,
+      true,
+      null,
+      false
+    ]
+  },
+  "hash": "4d0a559ca79e8c86db569d4796a268875d7362260547a66626ebe158198cb1c2"
+}

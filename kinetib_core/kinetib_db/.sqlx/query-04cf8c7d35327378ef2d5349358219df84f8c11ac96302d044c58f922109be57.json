@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id!\", revision AS \"revision!\", schedule_revision AS \"schedule_revision!\",\n                  principal_minor AS \"principal_minor!\", annual_rate_bps AS \"annual_rate_bps!\",\n                  monthly_fee_minor AS \"monthly_fee_minor!\", tenure_months AS \"tenure_months!\",\n                  is_active AS \"is_active!\"\n           FROM public.emi_accounts\n           WHERE user_id = $1 AND sync_id = $2\n           FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "revision!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "schedule_revision!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "principal_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "annual_rate_bps!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "monthly_fee_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "tenure_months!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 7,
+        "name": "is_active!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "04cf8c7d35327378ef2d5349358219df84f8c11ac96302d044c58f922109be57"
+}

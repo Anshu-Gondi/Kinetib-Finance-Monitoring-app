@@ -360,7 +360,9 @@ pub fn category_drift(
     drift
 }
 
-/// Computes monthly EMI burden from EMI transactions
+/// Legacy heuristic retained only for source compatibility. Do not use it to
+/// discover or model loans: recurring transactions are not loan agreements.
+#[deprecated(note = "Use explicit EMI account terms and consent-filtered financial snapshots")]
 pub fn emi_monthly_pressure(
     dates: Vec<String>,
     principals: Vec<f64>,
@@ -582,7 +584,9 @@ pub fn cashflow_forecast(
     out
 }
 
-/// Computes EMI survivability score (0–100)
+/// Legacy heuristic retained only for source compatibility. Do not use it for
+/// credit, affordability or household wellbeing decisions.
+#[deprecated(note = "Use the confidence-aware EMI snapshot assessment")]
 pub fn emi_survivability_score(monthly_income: f64, monthly_emi: f64) -> (u8, String) {
     if monthly_income <= 0.0 {
         return (0, "No income detected".into());

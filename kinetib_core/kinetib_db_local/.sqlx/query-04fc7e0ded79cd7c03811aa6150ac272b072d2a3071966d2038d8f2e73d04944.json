@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emi_payment_sources\n           (user_id,transaction_sync_id,currency_code,minor_unit_exponent,source_amount_minor,confirmed_at_unix)\n           VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(user_id,transaction_sync_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "04fc7e0ded79cd7c03811aa6150ac272b072d2a3071966d2038d8f2e73d04944"
+}

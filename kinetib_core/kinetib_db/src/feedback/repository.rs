@@ -1,7 +1,10 @@
-use kinetib_feedback_domain::{FeedbackDiagnostics, FeedbackReceipt, ValidatedFeedback};
+use kinetib_feedback_domain::{
+    FeedbackDiagnostics, FeedbackReceipt, FeedbackStatus, ValidatedFeedback,
+};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use thiserror::Error;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct FeedbackRepository {
@@ -18,11 +21,62 @@ pub enum FeedbackRepositoryError {
     InvalidOwner,
     #[error("submission identifier was reused for different feedback")]
     IdempotencyConflict,
+
+    #[error("feedback submission identifier is invalid")]
+    InvalidSubmissionId,
+
+    #[error("feedback submission was not found")]
+    NotFound,
+
+    #[error("feedback row contains an unsupported status")]
+    InvalidStoredStatus,
 }
 
 impl FeedbackRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// Retrieve feedback status for the authenticated account only.
+
+    /// Unknown and foreign submission IDs intentionally have the same result.
+
+    pub async fn get_status(
+        &self,
+
+        user_id: i64,
+
+        submission_id: Uuid,
+    ) -> Result<FeedbackStatus, FeedbackRepositoryError> {
+        if user_id <= 0 {
+            return Err(FeedbackRepositoryError::InvalidOwner);
+        }
+
+        if submission_id.is_nil() {
+            return Err(FeedbackRepositoryError::InvalidSubmissionId);
+        }
+
+        let stored_status = sqlx::query_scalar::<_, String>(
+            r#"
+
+            SELECT status
+
+            FROM public.feedback_submissions
+
+            WHERE user_id = $1
+
+              AND submission_id = $2
+
+            "#,
+        )
+        .bind(user_id)
+        .bind(submission_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(FeedbackRepositoryError::Database)?
+        .ok_or(FeedbackRepositoryError::NotFound)?;
+
+        parse_feedback_status(&stored_status)
     }
 
     /// Inserts a feedback record once. Repeating the same UUID and payload is
@@ -120,6 +174,22 @@ impl FeedbackRepository {
     }
 }
 
+fn parse_feedback_status(value: &str) -> Result<FeedbackStatus, FeedbackRepositoryError> {
+    match value {
+        "new" => Ok(FeedbackStatus::New),
+
+        "triaged" => Ok(FeedbackStatus::Triaged),
+
+        "in_progress" => Ok(FeedbackStatus::InProgress),
+
+        "resolved" => Ok(FeedbackStatus::Resolved),
+
+        "closed" => Ok(FeedbackStatus::Closed),
+
+        _ => Err(FeedbackRepositoryError::InvalidStoredStatus),
+    }
+}
+
 fn request_fingerprint(feedback: &ValidatedFeedback) -> Result<String, FeedbackRepositoryError> {
     let mut hasher = Sha256::new();
     hasher.update(feedback.submission_id.as_bytes());
@@ -178,4 +248,39 @@ fn update_optional(hasher: &mut Sha256, value: Option<&str>) {
 fn update_field(hasher: &mut Sha256, value: &[u8]) {
     hasher.update((value.len() as u64).to_be_bytes());
     hasher.update(value);
+}
+
+#[cfg(test)]
+
+mod feedback_status_tests {
+
+    use super::parse_feedback_status;
+
+    use kinetib_feedback_domain::FeedbackStatus;
+
+    #[test]
+
+    fn parses_all_supported_database_statuses() {
+        let cases = [
+            ("new", FeedbackStatus::New),
+            ("triaged", FeedbackStatus::Triaged),
+            ("in_progress", FeedbackStatus::InProgress),
+            ("resolved", FeedbackStatus::Resolved),
+            ("closed", FeedbackStatus::Closed),
+        ];
+
+        for (stored, expected) in cases {
+            assert_eq!(parse_feedback_status(stored).unwrap(), expected);
+        }
+    }
+
+    #[test]
+
+    fn rejects_unknown_database_statuses() {
+        assert!(parse_feedback_status("unknown").is_err());
+
+        assert!(parse_feedback_status("NEW").is_err());
+
+        assert!(parse_feedback_status("").is_err());
+    }
 }

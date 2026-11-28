@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "CREATE TABLE transactions (id INTEGER PRIMARY KEY)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "d74f695d121a900a5a2faeca5ea6c0125f641f3942204716c80635fb2b3f2021"
+}

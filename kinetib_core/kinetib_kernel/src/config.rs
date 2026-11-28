@@ -20,6 +20,8 @@ const DEFAULT_LOGIN_WINDOW_SECS: u64 = 60;
 #[derive(Clone)]
 pub struct KernelConfig {
     pub database_url: Option<String>,
+    /// OAuth audience accepted by the server-side Google OIDC verifier.
+    pub google_client_id: Option<String>,
     pub local_db_path: PathBuf,
     pub socket_path: PathBuf,
     pub session_ttl: Duration,
@@ -37,6 +39,10 @@ impl fmt::Debug for KernelConfig {
             .field(
                 "database_url",
                 &self.database_url.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "google_client_id",
+                &self.google_client_id.as_ref().map(|_| "[REDACTED]"),
             )
             .field("local_db_path", &self.local_db_path)
             .field("socket_path", &self.socket_path)
@@ -67,6 +73,16 @@ impl KernelConfig {
         let database_url = env::var("DATABASE_URL")
             .ok()
             .filter(|value| !value.trim().is_empty());
+        let google_client_id = env::var("KINETIB_GOOGLE_CLIENT_ID")
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        if google_client_id
+            .as_ref()
+            .is_some_and(|value| value.len() > 255)
+        {
+            return Err(ConfigError::InvalidValue("KINETIB_GOOGLE_CLIENT_ID"));
+        }
         let local_db_path = env::var_os("KINETIB_LOCAL_DB_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(default_local_db_path);
@@ -111,6 +127,7 @@ impl KernelConfig {
 
         Ok(Self {
             database_url,
+            google_client_id,
             local_db_path,
             socket_path,
             session_ttl: Duration::from_secs(session_ttl_secs),
@@ -170,6 +187,7 @@ mod tests {
     fn debug_output_redacts_database_url() {
         let config = KernelConfig {
             database_url: Some("postgres://user:secret@localhost/db".to_owned()),
+            google_client_id: None,
             local_db_path: "/tmp/kinetib-local.sqlite3".into(),
             socket_path: "/tmp/test.sock".into(),
             session_ttl: std::time::Duration::from_secs(60),
