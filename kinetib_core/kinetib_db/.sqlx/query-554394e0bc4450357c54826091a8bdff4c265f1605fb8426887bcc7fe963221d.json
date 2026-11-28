@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO cloud_devices (\n            user_id, device_id, device_class, display_name,\n            created_at_unix, last_seen_at_unix\n        ) VALUES ($1, $2, $3, $4, $5, $5)\n        ON CONFLICT (user_id, device_id) DO UPDATE\n        SET device_class = CASE WHEN $6 THEN cloud_devices.device_class ELSE EXCLUDED.device_class END,\n            display_name = CASE WHEN $6 THEN cloud_devices.display_name ELSE EXCLUDED.display_name END,\n            last_seen_at_unix = GREATEST(cloud_devices.last_seen_at_unix, EXCLUDED.last_seen_at_unix),\n            revoked_at_unix = CASE WHEN $6 THEN NULL ELSE cloud_devices.revoked_at_unix END\n        WHERE cloud_devices.revoked_at_unix IS NULL OR $6\n        RETURNING device_id, device_class, display_name, created_at_unix, last_seen_at_unix\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "device_class",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at_unix",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_seen_at_unix",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Text",
+        "Varchar",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "554394e0bc4450357c54826091a8bdff4c265f1605fb8426887bcc7fe963221d"
+}

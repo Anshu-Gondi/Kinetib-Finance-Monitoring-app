@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cloud_sync_queue_authorizations (cloud_user_id, device_id, policy_version, data_scope_mask, released_operation_count, authorized_at_unix) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "6df13d062b5e59f19ee6125fbb24208d6259d27d5edd593d2ce92d4806c80818"
+}

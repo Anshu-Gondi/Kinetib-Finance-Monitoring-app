@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.budget_id, c.currency_code, c.minor_unit_exponent,\n                      c.amount_minor, i.total_due_minor AS \"expected_amount_minor!\",\n                      c.revision, c.updated_at_unix, c.is_active\n               FROM emi_budget_commitments c\n               JOIN emi_accounts a ON a.user_id=c.user_id AND a.id=c.account_id\n               JOIN emi_installments i ON i.user_id=c.user_id AND i.id=c.installment_id\n               WHERE c.user_id=?1 AND a.sync_id=?2 AND i.sync_id=?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "budget_id",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "currency_code",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "minor_unit_exponent",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "amount_minor",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "expected_amount_minor!",
+        "ordinal": 4,
+        "type_info": "Integer"
+      },
+      {
+        "name": "revision",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "updated_at_unix",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "is_active",
+        "ordinal": 7,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cfb75dedb7ea7e3eabe41e48725bd40c1dd7ccdfa369736b63a4610758aa2216"
+}

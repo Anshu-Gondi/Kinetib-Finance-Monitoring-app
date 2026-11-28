@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.effective_installment AS \"effective_installment!\",\n                  p.amount_minor AS \"amount_minor!\",\n                  COALESCE(SUM(r.principal_reversed_minor),0) AS \"principal_reversed_minor!: i64\"\n           FROM emi_principal_adjustments p\n           LEFT JOIN emi_payment_allocation_reversals r\n             ON r.user_id=p.user_id AND r.allocation_id=p.allocation_id\n           WHERE p.user_id=?1 AND p.account_id=?2 AND p.allocation_id=?3\n           GROUP BY p.effective_installment,p.amount_minor",
+  "describe": {
+    "columns": [
+      {
+        "name": "effective_installment!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "amount_minor!",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "principal_reversed_minor!: i64",
+        "ordinal": 2,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a04634a51bcf1b142c925f305a0354eb911825cd7927578a735187fcccb7ede2"
+}

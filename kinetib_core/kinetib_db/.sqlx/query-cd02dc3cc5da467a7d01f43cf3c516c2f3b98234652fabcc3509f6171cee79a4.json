@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE cloud_sessions SET revoked_at_unix = COALESCE(revoked_at_unix, GREATEST(created_at_unix, $3)) WHERE user_id = $1 AND device_id = $2 AND revoked_at_unix IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cd02dc3cc5da467a7d01f43cf3c516c2f3b98234652fabcc3509f6171cee79a4"
+}

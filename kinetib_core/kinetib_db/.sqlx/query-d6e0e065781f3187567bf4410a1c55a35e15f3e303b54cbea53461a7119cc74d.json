@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO public.emi_payment_allocations (\n            allocation_id,user_id,account_id,installment_id,transaction_sync_id,\n            allocation_kind,effective_installment,amount_minor,principal_paid_minor,\n            interest_paid_minor,fees_paid_minor,created_at_unix\n        )\n        SELECT $1,$2,a.id,i.id,$5,$6,$7,$8,$9,$10,$11,$12\n        FROM public.emi_accounts a\n        LEFT JOIN public.emi_installments i\n          ON i.user_id=a.user_id AND i.account_id=a.id AND i.sync_id=$4 AND i.is_active=TRUE\n        WHERE a.user_id=$2 AND a.sync_id=$3 AND a.is_active=TRUE\n          AND (($6='installment' AND i.id IS NOT NULL AND i.installment_number=$7)\n            OR ($6='principal_prepayment' AND $4::uuid IS NULL))\n        RETURNING allocation_id AS \"allocation_id!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allocation_id!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int2",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d6e0e065781f3187567bf4410a1c55a35e15f3e303b54cbea53461a7119cc74d"
+}

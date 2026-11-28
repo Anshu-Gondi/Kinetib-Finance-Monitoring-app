@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT event_id AS \"event_id!\", policy_version, data_scope_mask, released_operation_count, authorized_at_unix FROM cloud_sync_queue_authorizations WHERE cloud_user_id = ?1 AND device_id = ?2 ORDER BY authorized_at_unix DESC, event_id DESC LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "event_id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "policy_version",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "data_scope_mask",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "released_operation_count",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "authorized_at_unix",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b6192336730a58177c1a7c22b94f2b1386103cf5355b842cb80aa13287db90da"
+}

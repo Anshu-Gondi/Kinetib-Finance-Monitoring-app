@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM public.transactions\n           WHERE id = $1 AND user_id = $2 AND sync_id = $3 AND revision = $4\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "eb4f05d21ae3c99b9c10ebd75fe000d1d629759ba9b40bf386de9d8d115b41f5"
+}

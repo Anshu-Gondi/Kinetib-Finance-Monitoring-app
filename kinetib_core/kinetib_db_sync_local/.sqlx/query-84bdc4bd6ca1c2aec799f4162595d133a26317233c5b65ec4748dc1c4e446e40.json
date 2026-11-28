@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT local_revision FROM cloud_sync_local_records WHERE cloud_user_id = ?1 AND device_id = ?2 AND record_kind = ?3 AND record_id = ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "local_revision",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "84bdc4bd6ca1c2aec799f4162595d133a26317233c5b65ec4748dc1c4e446e40"
+}

@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT currency_code AS \"currency_code!\",minor_unit_exponent AS \"minor_unit_exponent!\",\n                  source_amount_minor AS \"source_amount_minor!\"\n           FROM emi_payment_sources WHERE user_id=?1 AND transaction_sync_id=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "currency_code!",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "minor_unit_exponent!",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "source_amount_minor!",
+        "ordinal": 2,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d01ed53c988cf16073456e250c9557f2595e7ab24b03c6c05a34278c08451b71"
+}

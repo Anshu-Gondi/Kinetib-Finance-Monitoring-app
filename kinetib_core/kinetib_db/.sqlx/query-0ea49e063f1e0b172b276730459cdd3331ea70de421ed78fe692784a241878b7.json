@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO public.cloud_sync_account_state\n               (user_id, last_committed_cursor, created_at_unix, updated_at_unix)\n           VALUES ($1, 0, $2, $2)\n           ON CONFLICT (user_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0ea49e063f1e0b172b276730459cdd3331ea70de421ed78fe692784a241878b7"
+}

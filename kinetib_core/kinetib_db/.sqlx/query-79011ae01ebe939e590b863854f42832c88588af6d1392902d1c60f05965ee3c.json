@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE public.cloud_sync_account_state\n           SET last_committed_cursor = last_committed_cursor + 1,\n               updated_at_unix = GREATEST(updated_at_unix, $2)\n           WHERE user_id = $1 AND last_committed_cursor < 9223372036854775807\n           RETURNING last_committed_cursor AS \"last_committed_cursor!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_committed_cursor!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "79011ae01ebe939e590b863854f42832c88588af6d1392902d1c60f05965ee3c"
+}

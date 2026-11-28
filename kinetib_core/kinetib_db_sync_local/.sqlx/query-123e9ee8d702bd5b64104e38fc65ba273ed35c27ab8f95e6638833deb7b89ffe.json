@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE cloud_sync_outbox SET status = 'paused_consent', lease_token = NULL, lease_until_unix = NULL, last_error_code = 'consent_revoked', updated_at_unix = MAX(updated_at_unix, ?3) WHERE cloud_user_id = ?1 AND device_id = ?2 AND status IN ('pending', 'leased')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "123e9ee8d702bd5b64104e38fc65ba273ed35c27ab8f95e6638833deb7b89ffe"
+}

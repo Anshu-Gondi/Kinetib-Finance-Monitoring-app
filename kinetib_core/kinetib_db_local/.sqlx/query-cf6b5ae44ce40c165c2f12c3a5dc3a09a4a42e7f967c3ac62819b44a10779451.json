@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emi_budget_commitments (\n               user_id,account_id,installment_id,budget_id,currency_code,\n               minor_unit_exponent,amount_minor,is_active,revision,updated_at_unix\n           )\n           SELECT old_c.user_id,old_c.account_id,new_i.id,old_c.budget_id,\n                  old_c.currency_code,old_c.minor_unit_exponent,new_i.total_due_minor,\n                  1,1,?5\n           FROM emi_budget_commitments old_c\n           JOIN emi_installments old_i\n             ON old_i.user_id=old_c.user_id AND old_i.id=old_c.installment_id\n           JOIN emi_installments new_i\n             ON new_i.user_id=old_i.user_id AND new_i.account_id=old_i.account_id\n            AND new_i.schedule_revision=?4\n            AND new_i.installment_number=old_i.installment_number\n            AND new_i.is_active=1\n           WHERE old_c.user_id=?1 AND old_c.account_id=?2\n             AND old_i.schedule_revision=?3 AND old_i.installment_number>=?6\n             AND old_i.is_active=1 AND old_c.is_active=1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "cf6b5ae44ce40c165c2f12c3a5dc3a09a4a42e7f967c3ac62819b44a10779451"
+}

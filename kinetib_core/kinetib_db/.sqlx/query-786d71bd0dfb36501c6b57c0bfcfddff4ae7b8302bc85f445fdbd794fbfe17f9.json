@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT last_committed_cursor AS \"last_committed_cursor!\"\n           FROM public.cloud_sync_account_state WHERE user_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_committed_cursor!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "786d71bd0dfb36501c6b57c0bfcfddff4ae7b8302bc85f445fdbd794fbfe17f9"
+}

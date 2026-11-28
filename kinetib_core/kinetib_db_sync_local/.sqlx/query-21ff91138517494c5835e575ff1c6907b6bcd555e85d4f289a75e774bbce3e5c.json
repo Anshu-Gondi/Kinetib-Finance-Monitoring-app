@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) FROM cloud_sync_outbox WHERE cloud_user_id = ?1 AND device_id = ?2 AND status = 'paused_consent' AND ((record_kind = 'transaction' AND (?3 & 1) != 0) OR (record_kind IN ('budget_allocation', 'budget_reminder_schedule', 'budget_threshold_rule') AND (?3 & 2) != 0))",
+  "describe": {
+    "columns": [
+      {
+        "name": "COUNT(*)",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "21ff91138517494c5835e575ff1c6907b6bcd555e85d4f289a75e774bbce3e5c"
+}

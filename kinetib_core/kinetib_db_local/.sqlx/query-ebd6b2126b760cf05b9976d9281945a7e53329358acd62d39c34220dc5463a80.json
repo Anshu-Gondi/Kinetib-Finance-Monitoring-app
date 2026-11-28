@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (a.principal_minor\n                  - COALESCE((SELECT SUM(p.principal_paid_minor) FROM emi_payment_allocations p\n                              WHERE p.user_id=a.user_id AND p.account_id=a.id),0)\n                  + COALESCE((SELECT SUM(r.principal_reversed_minor)\n                              FROM emi_payment_allocation_reversals r\n                              JOIN emi_payment_allocations p USING(allocation_id)\n                              WHERE p.user_id=a.user_id AND p.account_id=a.id),0)\n                 ) AS \"outstanding_principal_minor!: i64\"\n           FROM emi_accounts a WHERE a.user_id=?1 AND a.id=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "outstanding_principal_minor!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ebd6b2126b760cf05b9976d9281945a7e53329358acd62d39c34220dc5463a80"
+}

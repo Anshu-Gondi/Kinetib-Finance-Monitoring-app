@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO public.emi_installments (\n            user_id, account_id, sync_id, schedule_revision, installment_number, due_epoch_day,\n            annual_rate_bps, principal_due_minor, interest_due_minor, fees_due_minor,\n            total_due_minor, remaining_principal_minor, created_at_unix, updated_at_unix\n        )\n        SELECT $1, $2, v.sync_id, $3, v.installment_number, v.due_epoch_day, v.annual_rate_bps,\n               v.principal_due_minor, v.interest_due_minor, v.fees_due_minor,\n               v.total_due_minor, v.remaining_principal_minor, $13, $13\n        FROM UNNEST(\n            $4::uuid[], $5::smallint[], $6::bigint[], $7::integer[], $8::bigint[],\n            $9::bigint[], $10::bigint[], $11::bigint[], $12::bigint[]\n        ) AS v(sync_id, installment_number, due_epoch_day, annual_rate_bps, principal_due_minor,\n              interest_due_minor, fees_due_minor, total_due_minor, remaining_principal_minor)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "UuidArray",
+        "Int2Array",
+        "Int8Array",
+        "Int4Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1fc2aa0bcfce3ea6c2f27a69ccb4499ae71542ce96d8ee7ff1218790453b6e20"
+}

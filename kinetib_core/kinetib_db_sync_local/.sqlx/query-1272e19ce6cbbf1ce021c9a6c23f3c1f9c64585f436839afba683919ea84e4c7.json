@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT consent_status, updated_at_unix FROM cloud_sync_consent WHERE cloud_user_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "consent_status",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "updated_at_unix",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1272e19ce6cbbf1ce021c9a6c23f3c1f9c64585f436839afba683919ea84e4c7"
+}

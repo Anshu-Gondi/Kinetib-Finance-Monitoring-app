@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT result.request_fingerprint, result.outcome_json,\n                  change.cursor AS \"cursor!\", change.revision AS \"revision!\",\n                  change.payload\n           FROM public.cloud_sync_operation_results AS result\n           JOIN public.cloud_sync_changes AS change\n             ON change.user_id = result.user_id\n            AND change.record_kind = 'transaction'\n            AND change.record_id = $3\n           WHERE result.user_id = $1 AND result.operation_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_fingerprint",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 1,
+        "name": "outcome_json",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 2,
+        "name": "cursor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "revision!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "payload",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3a13732dee66149b8fe88342044a2d2b249f64c5059b6919987523cf26a4c514"
+}

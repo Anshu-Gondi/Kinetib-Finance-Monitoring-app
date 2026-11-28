@@ -1,0 +1,10 @@
+target_sources(fin_ocr_native
+    PRIVATE
+        chart_color_isolator.cpp
+)
+add_subdirectory(axis)
+add_subdirectory(coordinate)
+add_subdirectory(object)
+add_subdirectory(association)
+add_subdirectory(interpreter)
+add_subdirectory(label)

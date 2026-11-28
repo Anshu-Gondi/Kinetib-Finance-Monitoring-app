@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE cloud_sync_local_records SET cloud_revision = ?5 WHERE cloud_user_id = ?1 AND device_id = ?2 AND record_kind = ?3 AND record_id = ?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "12d350682c3260a08c7b4595eef81d2a526026fae7ac2be6147513d23d522d29"
+}

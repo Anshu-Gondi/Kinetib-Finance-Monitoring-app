@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE cloud_sync_outbox SET status = 'paused_consent', lease_token = NULL, lease_until_unix = NULL, last_error_code = 'consent_scope_excluded', updated_at_unix = MAX(updated_at_unix, ?4) WHERE cloud_user_id = ?1 AND device_id = ?2 AND status IN ('pending', 'leased') AND NOT ( (record_kind = 'transaction' AND (?3 & 1) != 0) OR (record_kind IN ('budget_allocation', 'budget_reminder_schedule', 'budget_threshold_rule') AND (?3 & 2) != 0) )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "b6b4d2c2cd6d0d2b5d3dce91a6554bf1b82423bd5e48a81a01849ae69099353b"
+}

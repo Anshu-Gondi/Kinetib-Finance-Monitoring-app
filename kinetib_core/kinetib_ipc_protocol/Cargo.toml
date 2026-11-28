@@ -1,0 +1,22 @@
+[package]
+name = "kinetib_ipc_protocol"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+
+[dependencies]
+kinetib_cloud_domain = { path = "../kinetib_cloud_domain" }
+kinetib_feedback_domain = { path = "../kinetib_feedback_domain" }
+kinetib_sync_domain = { path = "../kinetib_sync_domain" }
+serde.workspace = true
+serde_json.workspace = true
+zeroize = "1.8"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { version = "1", features = ["serde", "v4", "js"] }

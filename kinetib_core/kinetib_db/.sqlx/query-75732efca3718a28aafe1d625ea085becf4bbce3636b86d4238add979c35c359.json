@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO public.emi_accounts (\n            user_id, sync_id, create_request_hash, loan_kind, currency_code, minor_unit_exponent,\n            principal_minor, annual_rate_bps, apr_bps, rate_behavior, benchmark,\n            interest_method, compounds_per_year, tenure_months, upfront_fee_minor,\n            monthly_fee_minor, first_due_epoch_day, created_at_unix, updated_at_unix\n        ) VALUES (\n            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18\n        )\n        ON CONFLICT (user_id, sync_id) DO NOTHING\n        RETURNING id AS \"id!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Bytea",
+        "Int2",
+        "Text",
+        "Int2",
+        "Int8",
+        "Int4",
+        "Int4",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "75732efca3718a28aafe1d625ea085becf4bbce3636b86d4238add979c35c359"
+}

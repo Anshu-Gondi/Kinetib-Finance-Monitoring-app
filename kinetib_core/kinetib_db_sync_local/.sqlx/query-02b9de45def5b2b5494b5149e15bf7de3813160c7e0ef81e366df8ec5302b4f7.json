@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) FROM cloud_sync_queue_authorizations WHERE cloud_user_id = 61",
+  "describe": {
+    "columns": [
+      {
+        "name": "COUNT(*)",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "02b9de45def5b2b5494b5149e15bf7de3813160c7e0ef81e366df8ec5302b4f7"
+}

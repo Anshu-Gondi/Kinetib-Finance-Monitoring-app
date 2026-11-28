@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE cloud_sync_consent SET consent_status = 'revoked', revoked_at_unix = ?3, updated_at_unix = ?3 WHERE cloud_user_id = ?1 AND device_id = ?2 AND consent_status = 'granted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "56b2bbdd22b7ebf13b6fbeaad459ae8efc9f3dd28a9f64c5dffbddc4c84e77fe"
+}

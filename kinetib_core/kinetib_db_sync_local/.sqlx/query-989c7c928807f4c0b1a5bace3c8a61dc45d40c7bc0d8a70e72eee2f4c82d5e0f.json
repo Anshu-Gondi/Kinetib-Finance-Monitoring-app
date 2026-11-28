@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) FROM cloud_sync_outbox WHERE cloud_user_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "COUNT(*)",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "989c7c928807f4c0b1a5bace3c8a61dc45d40c7bc0d8a70e72eee2f4c82d5e0f"
+}

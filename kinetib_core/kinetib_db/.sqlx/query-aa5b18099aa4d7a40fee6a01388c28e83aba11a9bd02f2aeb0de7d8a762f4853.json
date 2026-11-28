@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO public.emi_budget_commitments (\n            user_id,account_id,installment_id,budget_id,currency_code,minor_unit_exponent,amount_minor,updated_at_unix\n        )\n        SELECT $1,a.id,i.id,$4,$5,$6,i.total_due_minor,$8\n        FROM public.emi_accounts a\n        JOIN public.emi_installments i ON i.user_id=a.user_id AND i.account_id=a.id\n        JOIN public.budget_allocations b ON b.user_id=a.user_id AND b.id=$4 AND b.is_active=TRUE\n        WHERE a.user_id=$1 AND a.sync_id=$2 AND i.sync_id=$3 AND i.is_active=TRUE\n          AND a.currency_code=$5 AND a.minor_unit_exponent=$6 AND $6=2\n        ON CONFLICT (installment_id) DO UPDATE\n          SET budget_id=EXCLUDED.budget_id, currency_code=EXCLUDED.currency_code,\n              minor_unit_exponent=EXCLUDED.minor_unit_exponent, amount_minor=EXCLUDED.amount_minor,\n              is_active=TRUE, updated_at_unix=EXCLUDED.updated_at_unix\n          WHERE $7::bigint IS NOT NULL AND emi_budget_commitments.revision=$7\n        RETURNING installment_id AS \"installment_id!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "installment_id!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Text",
+        "Int2",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aa5b18099aa4d7a40fee6a01388c28e83aba11a9bd02f2aeb0de7d8a762f4853"
+}

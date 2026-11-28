@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO emi_accounts (\n            user_id,sync_id,create_request_hash,loan_kind,currency_code,minor_unit_exponent,principal_minor,\n            annual_rate_bps,apr_bps,rate_behavior,benchmark,interest_method,\n            compounds_per_year,tenure_months,upfront_fee_minor,monthly_fee_minor,\n            first_due_epoch_day,created_at_unix,updated_at_unix\n        ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?18)\n        ON CONFLICT(user_id,sync_id) DO NOTHING\n        RETURNING id AS \"id!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 18
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e78f2d7c0e92607d6ff383979258c0715ce65be3e7408747022acb546fd8c335"
+}

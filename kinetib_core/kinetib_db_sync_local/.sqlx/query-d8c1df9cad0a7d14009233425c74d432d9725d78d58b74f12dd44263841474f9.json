@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM cloud_sync_inbox WHERE cloud_user_id = ?1 AND device_id = ?2 AND cursor <= ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d8c1df9cad0a7d14009233425c74d432d9725d78d58b74f12dd44263841474f9"
+}

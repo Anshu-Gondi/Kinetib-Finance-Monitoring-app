@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cloud_sync_inbox (cloud_user_id, device_id, cursor, record_kind, record_id, revision, changed_at_unix, origin_device_id, content_kind, payload, received_at_unix) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "a10a6e04f0bc7bc8b3fe9847c4795f51d448ec4c643622ac2a472bfbb54ac6b4"
+}

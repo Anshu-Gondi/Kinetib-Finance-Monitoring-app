@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT status FROM cloud_sync_outbox WHERE cloud_user_id = 93 AND operation_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "status",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8abf853cf1506c517bdbbb4002ee8a5ea56e30eec692ed30cc211f80b97ca376"
+}

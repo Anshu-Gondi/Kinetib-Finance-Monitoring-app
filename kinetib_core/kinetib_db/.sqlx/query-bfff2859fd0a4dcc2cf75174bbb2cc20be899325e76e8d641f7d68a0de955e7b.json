@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cursor AS \"cursor!\", revision AS \"revision!\"\n           FROM public.cloud_sync_changes\n           WHERE user_id = $1 AND record_kind = 'transaction' AND record_id = $2\n           ORDER BY cursor DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cursor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "revision!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "bfff2859fd0a4dcc2cf75174bbb2cc20be899325e76e8d641f7d68a0de955e7b"
+}

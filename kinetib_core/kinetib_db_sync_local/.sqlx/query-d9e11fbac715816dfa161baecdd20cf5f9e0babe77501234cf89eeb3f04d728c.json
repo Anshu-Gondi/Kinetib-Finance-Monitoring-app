@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT record_kind, record_id, operation_kind, expected_revision, request_fingerprint FROM cloud_sync_outbox WHERE cloud_user_id = ?1 AND device_id = ?2 AND operation_id = ?3 AND lease_token = ?4 AND status = 'leased'",
+  "describe": {
+    "columns": [
+      {
+        "name": "record_kind",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "record_id",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "operation_kind",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "expected_revision",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "request_fingerprint",
+        "ordinal": 4,
+        "type_info": "Blob"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "d9e11fbac715816dfa161baecdd20cf5f9e0babe77501234cf89eeb3f04d728c"
+}

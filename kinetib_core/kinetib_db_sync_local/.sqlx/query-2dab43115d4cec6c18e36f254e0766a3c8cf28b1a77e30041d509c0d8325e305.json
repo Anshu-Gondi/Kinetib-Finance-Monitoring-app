@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT data_scope_mask FROM cloud_sync_consent WHERE cloud_user_id = ?1 AND device_id = ?2 AND consent_status = 'granted'",
+  "describe": {
+    "columns": [
+      {
+        "name": "data_scope_mask",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2dab43115d4cec6c18e36f254e0766a3c8cf28b1a77e30041d509c0d8325e305"
+}

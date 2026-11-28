@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emi_installments (\n                   user_id,account_id,sync_id,schedule_revision,installment_number,due_epoch_day,\n                   annual_rate_bps,principal_due_minor,interest_due_minor,fees_due_minor,\n                   total_due_minor,remaining_principal_minor,created_at_unix,updated_at_unix\n               ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "1f2b9e1e224ae9637d767ebd3c195a89b7e57c1fab51b686feb16333590f2c8a"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE cloud_session_refresh_tokens SET used_at_unix = $2 WHERE token_hash = $1 AND used_at_unix IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3b13bc0de6c6d002cfe16ec60640d0942bbeb3a376e796bf0bd5ecd764369e4"
+}

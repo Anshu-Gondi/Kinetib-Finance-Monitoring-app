@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT policy_version, updated_at_unix FROM cloud_sync_consent WHERE cloud_user_id = ?1 AND device_id = ?2 AND consent_status = 'granted'",
+  "describe": {
+    "columns": [
+      {
+        "name": "policy_version",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "updated_at_unix",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "243ca5aad199b6b9f6f5d0b286410de334af04c8e769145a51eb19843fdc21df"
+}

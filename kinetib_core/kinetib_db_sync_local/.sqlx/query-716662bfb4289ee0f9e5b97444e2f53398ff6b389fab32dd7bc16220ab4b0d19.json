@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cloud_sync_state (cloud_user_id, device_id, created_at_unix, updated_at_unix) VALUES (?1, ?2, ?3, ?3) ON CONFLICT(cloud_user_id, device_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "716662bfb4289ee0f9e5b97444e2f53398ff6b389fab32dd7bc16220ab4b0d19"
+}

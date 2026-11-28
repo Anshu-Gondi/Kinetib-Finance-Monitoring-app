@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE cloud_sync_outbox SET status = 'pending', available_at_unix = ?5, lease_token = NULL, lease_until_unix = NULL, last_error_code = ?6, updated_at_unix = MAX(updated_at_unix, ?7) WHERE cloud_user_id = ?1 AND device_id = ?2 AND operation_id = ?3 AND lease_token = ?4 AND status = 'leased'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "e57730a99c33e3308de6c9b9f18916c4d90b1c29f61147695b06bd10e4f1ba4e"
+}

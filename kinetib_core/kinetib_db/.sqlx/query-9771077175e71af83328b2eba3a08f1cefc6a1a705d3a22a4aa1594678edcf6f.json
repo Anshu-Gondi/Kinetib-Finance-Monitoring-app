@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, revision AS \"revision!\", datetime AS \"datetime!\", is_recurring,\n                  recurring_frequency::text AS \"recurring_frequency?\",\n                  schedule_anchor_at AS \"schedule_anchor_at?\",\n                  last_generated_at AS \"last_generated_at?\",\n                  next_run_at AS \"next_run_at?\"\n           FROM public.transactions\n           WHERE user_id = $1 AND sync_id = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "revision!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "datetime!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_recurring",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "recurring_frequency?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "schedule_anchor_at?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "last_generated_at?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 7,
+        "name": "next_run_at?",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "9771077175e71af83328b2eba3a08f1cefc6a1a705d3a22a4aa1594678edcf6f"
+}

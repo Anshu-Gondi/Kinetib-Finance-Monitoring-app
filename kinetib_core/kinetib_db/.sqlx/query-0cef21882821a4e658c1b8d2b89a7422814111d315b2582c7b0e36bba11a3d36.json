@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT user_id AS \"user_id!\", allocation_id AS \"allocation_id!\",\n                      amount_minor AS \"amount_minor!\", principal_reversed_minor AS \"principal_reversed_minor!\",\n                      interest_reversed_minor AS \"interest_reversed_minor!\", fees_reversed_minor AS \"fees_reversed_minor!\",\n                      reason AS \"reason!\", created_at_unix AS \"created_at_unix!\"\n               FROM public.emi_payment_allocation_reversals WHERE reversal_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "allocation_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "amount_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "principal_reversed_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "interest_reversed_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "fees_reversed_minor!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "reason!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at_unix!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0cef21882821a4e658c1b8d2b89a7422814111d315b2582c7b0e36bba11a3d36"
+}

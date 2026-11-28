@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('local_users', 'transactions', 'budget_allocations', 'budget_reminder_schedules', 'budget_threshold_rules', 'local_installation_identity')",
+  "describe": {
+    "columns": [
+      {
+        "name": "COUNT(*)",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7d641469eb438357489807b9462616718f32a9145fd4a4ba1dfff2d87ff3e257"
+}

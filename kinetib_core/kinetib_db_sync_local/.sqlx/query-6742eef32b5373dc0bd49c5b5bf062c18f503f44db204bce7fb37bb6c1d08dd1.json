@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM cloud_sync_outbox WHERE cloud_user_id = ?1 AND device_id = ?2 AND operation_id = ?3 AND lease_token = ?4 AND status = 'leased'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "6742eef32b5373dc0bd49c5b5bf062c18f503f44db204bce7fb37bb6c1d08dd1"
+}

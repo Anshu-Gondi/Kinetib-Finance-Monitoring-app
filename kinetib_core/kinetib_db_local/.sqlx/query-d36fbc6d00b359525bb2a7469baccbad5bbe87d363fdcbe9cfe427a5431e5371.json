@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(SUM(MAX(c.amount_minor - (\n             COALESCE((SELECT SUM(a.amount_minor) FROM emi_payment_allocations a\n               WHERE a.user_id=c.user_id AND a.installment_id=i.id),0)\n             - COALESCE((SELECT SUM(r.amount_minor) FROM emi_payment_allocation_reversals r\n               JOIN emi_payment_allocations a USING(allocation_id)\n               WHERE a.user_id=c.user_id AND a.installment_id=i.id),0)\n           ),0)),0) AS \"planned_minor!\",\n           MAX(c.currency_code) AS \"currency_code?: String\",\n           MAX(c.minor_unit_exponent) AS \"minor_unit_exponent?: i64\"\n           FROM emi_budget_commitments c\n           JOIN emi_installments i ON i.user_id=c.user_id AND i.id=c.installment_id\n           WHERE c.user_id=?1 AND c.budget_id=?2 AND c.is_active=1 AND i.is_active=1\n             AND i.due_epoch_day * 86400 >= ?3\n             AND (?4 IS NULL OR i.due_epoch_day * 86400 <= ?4)",
+  "describe": {
+    "columns": [
+      {
+        "name": "planned_minor!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "currency_code?: String",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "minor_unit_exponent?: i64",
+        "ordinal": 2,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d36fbc6d00b359525bb2a7469baccbad5bbe87d363fdcbe9cfe427a5431e5371"
+}

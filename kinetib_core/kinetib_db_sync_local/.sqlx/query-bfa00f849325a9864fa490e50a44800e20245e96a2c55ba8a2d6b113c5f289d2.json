@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT request_fingerprint FROM cloud_sync_operation_receipts WHERE cloud_user_id = ?1 AND operation_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "request_fingerprint",
+        "ordinal": 0,
+        "type_info": "Blob"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bfa00f849325a9864fa490e50a44800e20245e96a2c55ba8a2d6b113c5f289d2"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emi_schedule_revisions (\n               revision_id,user_id,account_id,schedule_revision,request_id,change_kind,\n               effective_installment,principal_basis_minor,tenure_months,first_due_epoch_day,\n               recorded_at_unix,request_hash,source_allocation_id\n           ) VALUES (?1,?2,?3,?4,?5,'prepayment',?6,?7,?8,?9,?10,?11,?12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "b7f969eb6f8443cd52e3a90e2db6615a0834006ea6aa19e1b6a3246d9d7f6e71"
+}
