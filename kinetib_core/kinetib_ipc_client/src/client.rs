@@ -87,6 +87,7 @@ impl<T: PayloadTransport> IpcClient<T> {
         let response = self
             .round_trip(Command::ListTransactions { page, page_size }, Some(token))
             .await;
+
         let payload = match response {
             Ok(payload) => payload,
             Err(error) => {
@@ -96,19 +97,47 @@ impl<T: PayloadTransport> IpcClient<T> {
                 return Err(error);
             }
         };
+
         match payload {
             ResponsePayload::Transactions(page)
                 if page.is_well_formed()
                     && page.items.iter().all(|record| {
-                        self.response_sync_identity_matches_scope(record.sync_id.is_some())
+                        self.transaction_response_has_profile_identity(record.sync_id.is_some())
                     }) =>
             {
                 Ok(page)
             }
             mut other => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let ResponsePayload::Transactions(page) = &other {
+                    let page_well_formed = page.is_well_formed();
+
+                    let profile_identity_rejections = page
+                        .items
+                        .iter()
+                        .filter(|record| {
+                            !self
+                                .transaction_response_has_profile_identity(record.sync_id.is_some())
+                        })
+                        .count();
+
+                    eprintln!(
+                        "[KINETIB TRANSACTION VALIDATION] \
+                         operation=ListTransactions, \
+                         page={}, page_size={}, item_count={}, \
+                         page_well_formed={}, profile_identity_rejections={}",
+                        page.page,
+                        page.page_size,
+                        page.items.len(),
+                        page_well_formed,
+                        profile_identity_rejections,
+                    );
+                }
+
                 let malformed = matches!(&other, ResponsePayload::Transactions(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
+
                 Err(if malformed {
                     ClientError::MalformedResponse
                 } else {
@@ -124,21 +153,41 @@ impl<T: PayloadTransport> IpcClient<T> {
         transaction: CreateTransactionRequest,
     ) -> Result<TransactionRecord, ClientError> {
         let token = self.current_token()?;
+
         let response = self
             .round_trip(Command::CreateTransaction { transaction }, Some(token))
             .await;
+
         let payload = self.clear_session_on_auth_failure(response)?;
+
         match payload {
             ResponsePayload::TransactionCreated(record)
                 if record.is_well_formed()
-                    && self.response_sync_identity_matches_scope(record.sync_id.is_some()) =>
+                    && self.transaction_response_has_profile_identity(record.sync_id.is_some()) =>
             {
                 Ok(record)
             }
             mut other => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let ResponsePayload::TransactionCreated(record) = &other {
+                    let record_well_formed = record.is_well_formed();
+                    let profile_identity_present = record.sync_id.is_some();
+                    let profile_identity_accepted =
+                        self.transaction_response_has_profile_identity(profile_identity_present);
+
+                    eprintln!(
+                        "[KINETIB TRANSACTION VALIDATION] \
+                         operation=CreateTransaction, \
+                         record_well_formed={}, profile_identity_present={}, \
+                         profile_identity_accepted={}",
+                        record_well_formed, profile_identity_present, profile_identity_accepted,
+                    );
+                }
+
                 let malformed = matches!(&other, ResponsePayload::TransactionCreated(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
+
                 Err(if malformed {
                     ClientError::MalformedResponse
                 } else {
@@ -155,21 +204,41 @@ impl<T: PayloadTransport> IpcClient<T> {
         transaction: UpdateTransactionRequest,
     ) -> Result<TransactionRecord, ClientError> {
         let token = self.current_token()?;
+
         let response = self
             .round_trip(Command::UpdateTransaction { transaction }, Some(token))
             .await;
+
         let payload = self.clear_session_on_auth_failure(response)?;
+
         match payload {
             ResponsePayload::TransactionUpdated(record)
                 if record.is_well_formed()
-                    && self.response_sync_identity_matches_scope(record.sync_id.is_some()) =>
+                    && self.transaction_response_has_profile_identity(record.sync_id.is_some()) =>
             {
                 Ok(record)
             }
             mut other => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let ResponsePayload::TransactionUpdated(record) = &other {
+                    let record_well_formed = record.is_well_formed();
+                    let profile_identity_present = record.sync_id.is_some();
+                    let profile_identity_accepted =
+                        self.transaction_response_has_profile_identity(profile_identity_present);
+
+                    eprintln!(
+                        "[KINETIB TRANSACTION VALIDATION] \
+                         operation=UpdateTransaction, \
+                         record_well_formed={}, profile_identity_present={}, \
+                         profile_identity_accepted={}",
+                        record_well_formed, profile_identity_present, profile_identity_accepted,
+                    );
+                }
+
                 let malformed = matches!(&other, ResponsePayload::TransactionUpdated(_));
                 zeroize_payload(&mut other);
                 self.unusable = true;
+
                 Err(if malformed {
                     ClientError::MalformedResponse
                 } else {
@@ -356,6 +425,13 @@ impl<T: PayloadTransport> IpcClient<T> {
         }
     }
 
+    fn transaction_response_has_profile_identity(&self, has_profile_identity: bool) -> bool {
+        transaction_profile_identity_is_valid(
+            self.session_metadata.map(|metadata| metadata.storage_mode),
+            has_profile_identity,
+        )
+    }
+
     fn response_sync_identity_matches_scope(&self, has_sync_identity: bool) -> bool {
         match self.session_metadata {
             Some(metadata) if metadata.storage_mode == StorageMode::CloudSync => has_sync_identity,
@@ -469,7 +545,23 @@ impl<T: PayloadTransport> IpcClient<T> {
 
         let mut response: ResponseEnvelope = match decode_payload(response_bytes.as_slice()) {
             Ok(response) => response,
-            Err(_) => {
+            Err(error) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let prefix_hex = response_bytes
+                        .iter()
+                        .take(8)
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>();
+
+                    eprintln!(
+                        "[KINETIB IPC DECODE FAILURE] \
+                         response_bytes={}, prefix_hex={}, codec_error={error:?}",
+                        response_bytes.len(),
+                        prefix_hex,
+                    );
+                }
+
                 self.unusable = true;
                 return Err(ClientError::MalformedResponse);
             }
@@ -754,3 +846,55 @@ fn zeroize_response(response: &mut ResponseEnvelope) {
 /// Auth requests include password hashing and/or remote Google verification;
 /// this timeout is intentionally a seconds-scale budget, not a hot-path target.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Active LocalOnly and CloudSync records both carry stable profile identity.
+/// A missing pair remains accepted for metadata-free legacy sessions.
+fn transaction_profile_identity_is_valid(
+    storage_mode: Option<StorageMode>,
+    has_profile_identity: bool,
+) -> bool {
+    match storage_mode {
+        Some(StorageMode::LocalOnly | StorageMode::CloudSync) => has_profile_identity,
+        None => true,
+    }
+}
+
+#[cfg(test)]
+mod transaction_profile_identity_tests {
+    use super::{transaction_profile_identity_is_valid, StorageMode};
+
+    #[test]
+    fn local_only_accepts_profile_local_identity() {
+        assert!(transaction_profile_identity_is_valid(
+            Some(StorageMode::LocalOnly),
+            true,
+        ));
+    }
+
+    #[test]
+    fn local_only_rejects_missing_identity() {
+        assert!(!transaction_profile_identity_is_valid(
+            Some(StorageMode::LocalOnly),
+            false,
+        ));
+    }
+
+    #[test]
+    fn cloud_sync_requires_profile_identity() {
+        assert!(transaction_profile_identity_is_valid(
+            Some(StorageMode::CloudSync),
+            true,
+        ));
+
+        assert!(!transaction_profile_identity_is_valid(
+            Some(StorageMode::CloudSync),
+            false,
+        ));
+    }
+
+    #[test]
+    fn legacy_metadata_free_session_remains_compatible() {
+        assert!(transaction_profile_identity_is_valid(None, false));
+        assert!(transaction_profile_identity_is_valid(None, true));
+    }
+}

@@ -57,7 +57,20 @@ pub async fn serve_connection(
 
         metrics.request_received();
         let mut response = dispatch(&state, request).await;
+
         let encoded_result = encode_payload(&response);
+
+        tracing::debug!(
+            request_id = response.request_id,
+            protocol_version = response.protocol_version,
+            result_is_ok = response.result.is_ok(),
+            encoding_succeeded = encoded_result.is_ok(),
+            encoded_bytes = encoded_result
+                .as_ref()
+                .map(|bytes| bytes.len())
+                .unwrap_or(0),
+            "KINETIB IPC RESPONSE"
+        );
         zeroize_sensitive_response(&mut response);
         let encoded = match encoded_result {
             Ok(encoded) => encoded,

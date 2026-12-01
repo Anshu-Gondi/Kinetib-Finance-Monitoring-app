@@ -106,8 +106,9 @@ pub struct TransactionRecord {
 }
 
 impl TransactionRecord {
-    /// Validate the paired identity metadata at the IPC trust boundary.
-    /// LocalOnly records have neither field; CloudSync records require both.
+    /// Validate the paired profile identity metadata at the IPC trust boundary.
+    /// Current LocalOnly and CloudSync records carry both fields. The
+    /// (None, None) pair is retained only for legacy response compatibility.
     pub fn is_well_formed(&self) -> bool {
         if self.id <= 0 {
             return false;

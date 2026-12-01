@@ -826,7 +826,7 @@ mod sync_identity_mapping_tests {
     use uuid::Uuid;
 
     #[test]
-    fn transaction_mapper_preserves_cloud_identity_and_keeps_local_identity_absent() {
+    fn transaction_mapper_preserves_cloud_and_profile_local_identity() {
         let sync_id = Uuid::from_u128(41);
         let cloud = TransactionRecord {
             id: 7,
@@ -845,10 +845,11 @@ mod sync_identity_mapping_tests {
         assert_eq!(mapped.sync_id, Some(sync_id));
         assert_eq!(mapped.revision, Some(3));
 
+        let local_sync_id = Uuid::from_u128(42);
         let local = TransactionRecord {
             id: 8,
-            sync_id: None,
-            revision: None,
+            sync_id: Some(local_sync_id),
+            revision: Some(2),
             name: "Local transaction".into(),
             price: 1.0,
             description: String::new(),
@@ -859,8 +860,8 @@ mod sync_identity_mapping_tests {
             receipt_url: None,
         };
         let mapped = map_transaction_record(local);
-        assert_eq!(mapped.sync_id, None);
-        assert_eq!(mapped.revision, None);
+        assert_eq!(mapped.sync_id, Some(local_sync_id));
+        assert_eq!(mapped.revision, Some(2));
     }
 
     #[test]

@@ -93,6 +93,8 @@ impl BackendError {
 }
 
 pub(crate) fn map_client_error(error: ClientError, operation: Operation) -> BackendError {
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("[KINETIB IPC DIAGNOSTIC] operation={operation:?}, error={error:?}");
     match error {
         ClientError::ConnectTimeout | ClientError::ConnectFailed => BackendError::Unavailable,
 

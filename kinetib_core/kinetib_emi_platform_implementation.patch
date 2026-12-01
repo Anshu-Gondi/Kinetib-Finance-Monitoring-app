@@ -1,0 +1,2177 @@
+diff --git a/EMI_IPC_PLATFORM_IMPLEMENTATION.md b/EMI_IPC_PLATFORM_IMPLEMENTATION.md
+new file mode 100644
+index 0000000..74d5b57
+--- /dev/null
++++ b/EMI_IPC_PLATFORM_IMPLEMENTATION.md
+@@ -0,0 +1,96 @@
++# Kinetib EMI IPC: platform implementation notes
++
++## Shared contract
++
++The EMI list is exposed as `Command::ListEmiAccounts` and
++`ResponsePayload::EmiAccounts(EmiAccountPage)`. The wire DTO is independent of
++database/domain types, authenticated, bounded to 32 account rows, validates
++stable identity/revision pairs and currency/loan fields, and does not accept a
++client-supplied user ID or storage selector. This is a wire-incompatible
++addition, so the protocol version is 9. Deploy matching v9 client and kernel
++binaries together.
++
++## Request-processing core
++
++`kinetib_kernel::ipc::connection::process_payload` is the common decode,
++validate, dispatch, encode path. `serve_connection` adds FTIP stream framing
++and accepts any `AsyncRead + AsyncWrite` stream. The WebSocket gateway calls
++the same `process_payload` path using one bounded binary message per request.
++
++## Transport matrix
++
++| Platform | Primary | Explicit backup |
++|---|---|---|
++| Linux | Unix-domain socket | WSS, CloudSync only |
++| macOS | Unix-domain socket | WSS, CloudSync only |
++| Windows | Named pipe with remote clients rejected | WSS, CloudSync only |
++| Android | App-hosted bounded Tokio duplex channel | WSS, CloudSync only if app kernel startup failed and configured |
++| iOS | App-hosted bounded Tokio duplex channel | WSS, CloudSync only if app kernel startup failed and configured |
++
++### Failover policy
++
++* Native/local transport is primary.
++* WSS requires an explicit configured `wss://` URL on the fixed
++  `/ws/kinetib-ipc` path. Plain `ws://` is rejected.
++* LocalOnly never selects a network transport.
++* Only local connection-establishment failure or timeout is eligible for
++  CloudSync fallback. Permission-denied, authentication, protocol, malformed
++  response, request timeout, and mid-request transport failures do not trigger
++  a second transport. This avoids accidental LocalOnly egress and ambiguous
++  write retries.
++* WSS still uses the normal authenticated v9 envelope; transport connection
++  does not itself authenticate a user.
++
++## Server adapters
++
++* Existing Unix listener uses mode `0600` for the socket and the common stream
++  handler.
++* `windows_listener` creates bounded named-pipe instances, rejects remote
++  clients, and drains active connections during shutdown. The process must run
++  under the intended signed-in user identity so the pipe inherits the expected
++  user DACL.
++* `embedded::connect` creates a 64 KiB backpressured channel and starts the
++  common stream handler on the caller's active Tokio runtime. The mobile host
++  must own `KernelState` and the runtime lifecycle.
++* `websocket::run` requires a caller-supplied `tokio_rustls::TlsAcceptor`, an
++  explicit browser Origin allowlist, and a bounded connection count. Certificate
++  loading/rotation and listener startup belong in the real bootstrap module.
++
++## EMI account-list mapping
++
++The kernel authenticates the envelope token and obtains storage mode and
++principal from server-side session state. LocalOnly uses
++`list_accounts_local`; CloudSync requires schema readiness and a configured
++PostgreSQL context before calling `list_accounts`. Both map into the same
++wire DTO. UI formatting uses integer minor-unit arithmetic and does not treat
++planned EMI commitments as actual transaction spending.
++
++## Performance acceptance targets
++
++These are targets to measure, not guarantees: task-scoped working memory
++1–3 MiB; individual bounded hot-path operations 100–500 ns; pure in-memory
++task 5–20 µs. Database access, serialization, scheduling, kernel IPC, TLS and
++network round trips must be reported separately and are not claimed to fit the
++pure in-memory budget. Run release-mode benchmarks on every target device,
++record p50/p95/p99, allocations, peak task memory and cold/warm behavior.
++
++## Remaining integration work in the supplied source snapshot
++
++The uploaded source archive is selective and does not contain
++`kinetib_kernel/src/bootstrap.rs`, the actual `kinetib_ui/src/backend/native.rs`
++and `browser.rs`, `kinetib_ui/src/controller/mod.rs`, or all Slint build inputs.
++Therefore this source patch adds reusable server/client seams and the EMI
++account-list mapping helper, but does not pretend that desktop listener
++startup, TLS certificate bootstrap, mobile `KernelState` creation, or the
++Slint Refresh callback is fully wired. Those connections must be made in the
++missing files in the complete repository.
++
++## Build and test sequence
++
++The source archive did not include the workspace lockfile or every workspace
++member. In the complete repository, first update the lockfile once with
++`cargo check -p kinetib_ipc_protocol -p kinetib_ipc_client -p kinetib_kernel
++-p kinetib_ui`, then use `--locked` for subsequent validation. Run the protocol
++round-trip/compatibility tests, client transport failover tests, kernel tests,
++then cross-compile for Linux, macOS, Windows, Android and iOS. Do not mark a
++platform complete until its target build and an on-device smoke test pass.
+diff --git a/kinetib_ipc_client/Cargo.toml b/kinetib_ipc_client/Cargo.toml
+index 21c8d31..abf95dd 100644
+--- a/kinetib_ipc_client/Cargo.toml
++++ b/kinetib_ipc_client/Cargo.toml
+@@ -13,6 +13,8 @@ zeroize = "1.8"
+ 
+ [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ tokio = { workspace = true, features = ["io-util", "net", "time"] }
++tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
++futures-util.workspace = true
+ uuid = { version = "1", features = ["serde", "v4"] }
+ 
+ [target.'cfg(target_arch = "wasm32")'.dependencies]
+diff --git a/kinetib_ipc_client/src/client.rs b/kinetib_ipc_client/src/client.rs
+index 91bc67b..14d175a 100644
+--- a/kinetib_ipc_client/src/client.rs
++++ b/kinetib_ipc_client/src/client.rs
+@@ -10,7 +10,7 @@ use crate::transport::PayloadTransport;
+ use kinetib_ipc_protocol::{
+     decode_payload, encode_payload, BudgetPage, BudgetRecord, CloudDeviceId, Command,
+     ConflictResolution, CreateBudgetRequest, CreateTransactionRequest, DeleteBudgetRequest,
+-    DeleteBudgetResult, DeleteTransactionResult, ErrorCode, FeedbackReceipt,
++    DeleteBudgetResult, DeleteTransactionResult, EmiAccountPage, ErrorCode, FeedbackReceipt,
+     FeedbackSubmissionRequest, FieldChange, IdentityProvider, RequestEnvelope, ResponseEnvelope,
+     ResponsePayload, StorageMode, TransactionPage, TransactionReceiptData, TransactionRecord,
+     UpdateBudgetRequest, UpdateTransactionRequest, IPC_PROTOCOL_VERSION, MAX_PAYLOAD_BYTES,
+@@ -319,6 +319,30 @@ impl<T: PayloadTransport> IpcClient<T> {
+         }
+     }
+ 
++    /// List the current authenticated profile's bounded EMI account collection.
++    /// The kernel derives ownership and selects LocalOnly/CloudSync storage.
++    pub async fn list_emi_accounts(&mut self) -> Result<EmiAccountPage, ClientError> {
++        let token = self.current_token()?;
++        let response = self
++            .round_trip(Command::ListEmiAccounts, Some(token))
++            .await;
++        let payload = self.clear_session_on_auth_failure(response)?;
++
++        match payload {
++            ResponsePayload::EmiAccounts(page) if page.is_well_formed() => Ok(page),
++            mut other => {
++                let malformed = matches!(&other, ResponsePayload::EmiAccounts(_));
++                zeroize_payload(&mut other);
++                self.unusable = true;
++                Err(if malformed {
++                    ClientError::MalformedResponse
++                } else {
++                    ClientError::UnexpectedResponse
++                })
++            }
++        }
++    }
++
+     /// Create a budget allocation. The kernel creates the default threshold rules
+     /// in the same storage transaction as the allocation.
+     pub async fn create_budget(
+@@ -694,6 +718,7 @@ fn zeroize_request(request: &mut RequestEnvelope) {
+         | Command::BeginGoogleAuthentication
+         | Command::RevokeCloudDevice { .. }
+         | Command::ListTransactions { .. }
++        | Command::ListEmiAccounts
+         | Command::ListBudgets
+         | Command::GetFeedbackStatus { .. }
+         | Command::GetCloudStatus
+@@ -768,6 +793,30 @@ fn zeroize_budget_record(record: &mut BudgetRecord) {
+     record.revision.zeroize();
+ }
+ 
++fn zeroize_emi_account_record(record: &mut kinetib_ipc_protocol::EmiAccountRecord) {
++    record.id.zeroize();
++    record.sync_id = uuid::Uuid::nil();
++    record.revision.zeroize();
++    record.schedule_revision.zeroize();
++    record.loan_kind.zeroize();
++    record.currency_code.zeroize();
++    record.minor_unit_exponent.zeroize();
++    record.principal_minor.zeroize();
++    record.annual_rate_bps.zeroize();
++    if let Some(apr_bps) = record.apr_bps.as_mut() {
++        apr_bps.zeroize();
++    }
++    record.rate_behavior.zeroize();
++    record.benchmark.zeroize();
++    record.interest_method.zeroize();
++    record.compounds_per_year.zeroize();
++    record.tenure_months.zeroize();
++    record.upfront_fee_minor.zeroize();
++    record.monthly_fee_minor.zeroize();
++    record.first_due_epoch_day.zeroize();
++    record.is_active = false;
++}
++
+ fn zeroize_payload(payload: &mut ResponsePayload) {
+     match payload {
+         ResponsePayload::Login(login) => login.session_token.zeroize(),
+@@ -788,6 +837,12 @@ fn zeroize_payload(payload: &mut ResponsePayload) {
+         | ResponsePayload::SyncCursorAcknowledged(_)
+         | ResponsePayload::LocalOnlyTransitioned(_)
+         | ResponsePayload::LoggedOut(_) => {}
++        ResponsePayload::EmiAccounts(page) => {
++            for record in &mut page.items {
++                zeroize_emi_account_record(record);
++            }
++            page.items.clear();
++        }
+         ResponsePayload::CloudStatus(status) => {
+             if let Some(device) = status.device.as_mut() {
+                 device.display_name.zeroize();
+diff --git a/kinetib_ipc_client/src/error.rs b/kinetib_ipc_client/src/error.rs
+index 0d40633..20cb121 100644
+--- a/kinetib_ipc_client/src/error.rs
++++ b/kinetib_ipc_client/src/error.rs
+@@ -25,6 +25,8 @@ pub enum ClientError {
+     ConnectTimeout,
+     #[error("IPC connection failed")]
+     ConnectFailed,
++    #[error("access to the local IPC endpoint was denied; backup transport is not permitted")]
++    TransportAccessDenied,
+     #[error("IPC request timed out; this client connection is no longer reusable")]
+     RequestTimeout,
+     #[error("IPC transport failed; this client connection is no longer reusable")]
+diff --git a/kinetib_ipc_client/src/lib.rs b/kinetib_ipc_client/src/lib.rs
+index 10d9643..9579638 100644
+--- a/kinetib_ipc_client/src/lib.rs
++++ b/kinetib_ipc_client/src/lib.rs
+@@ -16,6 +16,8 @@ pub use config::{ClientConfig, ConfigError};
+ pub use error::{ClientError, TransportError};
+ #[cfg(not(target_arch = "wasm32"))]
+ pub use transport::FramedConnection;
++#[cfg(not(target_arch = "wasm32"))]
++pub use transport::native::NativeTransport;
+ pub use transport::PayloadTransport;
+ 
+ #[cfg(target_arch = "wasm32")]
+diff --git a/kinetib_ipc_client/src/transport/local_socket.rs b/kinetib_ipc_client/src/transport/local_socket.rs
+index bedefa0..da0bc7c 100644
+--- a/kinetib_ipc_client/src/transport/local_socket.rs
++++ b/kinetib_ipc_client/src/transport/local_socket.rs
+@@ -1,9 +1,8 @@
+-//! Native local transports.
++//! Native local transports and explicit CloudSync-only WSS backup selection.
+ //!
+-//! Unix-domain sockets cover Linux/macOS and may be used by an app-hosted
+-//! service on Android/iOS. Windows uses a named-pipe client. Whether a separate
+-//! kernel process is appropriate on mobile is an app packaging decision; see
+-//! `PLATFORMS.md`.
++//! Local IPC is always attempted first. WebSocket fallback is considered only
++//! when local connection establishment fails or times out; access-denied,
++//! authentication, request, protocol, and response failures never fail over.
+ 
+ #[cfg(any(unix, windows))]
+ use crate::client::IpcClient;
+@@ -15,6 +14,10 @@ use crate::error::ClientError;
+ use crate::timeout::with_timeout;
+ #[cfg(any(unix, windows))]
+ use crate::transport::FramedConnection;
++#[cfg(not(target_arch = "wasm32"))]
++use crate::transport::native::{NativeTransport, NativeWebSocketTransport};
++#[cfg(not(target_arch = "wasm32"))]
++use kinetib_ipc_protocol::StorageMode;
+ 
+ #[cfg(unix)]
+ pub async fn connect_unix(
+@@ -27,10 +30,36 @@ pub async fn connect_unix(
+     )
+     .await
+     .map_err(|_| ClientError::ConnectTimeout)?
+-    .map_err(|_| ClientError::ConnectFailed)?;
++    .map_err(map_local_connect_error)?;
+     Ok(IpcClient::new(FramedConnection::new(stream), config))
+ }
+ 
++/// Linux/macOS primary with explicit CloudSync-only WSS backup.
++#[cfg(any(target_os = "linux", target_os = "macos"))]
++pub async fn connect_unix_with_backup(
++    path: impl AsRef<std::path::Path>,
++    backup_wss_url: Option<&str>,
++    storage_mode: StorageMode,
++    config: ClientConfig,
++) -> Result<IpcClient<NativeTransport>, ClientError> {
++    let primary = with_timeout(
++        config.connect_timeout(),
++        tokio::net::UnixStream::connect(path),
++    )
++    .await
++    .map_err(|_| ClientError::ConnectTimeout)
++    .and_then(|result| result.map_err(map_local_connect_error));
++
++    let transport = match primary {
++        Ok(stream) => NativeTransport::Unix(FramedConnection::new(stream)),
++        Err(error) => {
++            let url = eligible_backup(error, storage_mode, backup_wss_url)?;
++            NativeTransport::websocket(NativeWebSocketTransport::connect(url, config).await?)
++        }
++    };
++    Ok(IpcClient::new(transport, config))
++}
++
+ #[cfg(windows)]
+ pub async fn connect_named_pipe(
+     pipe_name: &str,
+@@ -39,6 +68,34 @@ pub async fn connect_named_pipe(
+     IpcClient<FramedConnection<tokio::net::windows::named_pipe::NamedPipeClient>>,
+     ClientError,
+ > {
++    let pipe = open_named_pipe(pipe_name, config).await?;
++    Ok(IpcClient::new(FramedConnection::new(pipe), config))
++}
++
++/// Windows named-pipe primary with explicit CloudSync-only WSS backup.
++#[cfg(windows)]
++pub async fn connect_named_pipe_with_backup(
++    pipe_name: &str,
++    backup_wss_url: Option<&str>,
++    storage_mode: StorageMode,
++    config: ClientConfig,
++) -> Result<IpcClient<NativeTransport>, ClientError> {
++    let primary = open_named_pipe(pipe_name, config).await;
++    let transport = match primary {
++        Ok(pipe) => NativeTransport::NamedPipe(FramedConnection::new(pipe)),
++        Err(error) => {
++            let url = eligible_backup(error, storage_mode, backup_wss_url)?;
++            NativeTransport::websocket(NativeWebSocketTransport::connect(url, config).await?)
++        }
++    };
++    Ok(IpcClient::new(transport, config))
++}
++
++#[cfg(windows)]
++async fn open_named_pipe(
++    pipe_name: &str,
++    config: ClientConfig,
++) -> Result<tokio::net::windows::named_pipe::NamedPipeClient, ClientError> {
+     use std::io;
+     use std::time::Duration;
+     use tokio::net::windows::named_pipe::ClientOptions;
+@@ -52,17 +109,116 @@ pub async fn connect_named_pipe(
+                     if error.kind() == io::ErrorKind::NotFound
+                         || error.raw_os_error() == Some(231) =>
+                 {
+-                    // ERROR_PIPE_BUSY is 231. Retry briefly until the bounded
+-                    // outer connect timeout expires.
+                     tokio::time::sleep(Duration::from_millis(10)).await;
+                 }
+-                Err(_) => return Err(ClientError::ConnectFailed),
++                Err(error) => return Err(map_local_connect_error(error)),
+             }
+         }
+     };
+ 
+-    let pipe = with_timeout(config.connect_timeout(), connect)
++    with_timeout(config.connect_timeout(), connect)
+         .await
+-        .map_err(|_| ClientError::ConnectTimeout)??;
+-    Ok(IpcClient::new(FramedConnection::new(pipe), config))
++        .map_err(|_| ClientError::ConnectTimeout)?
++}
++
++#[cfg(not(target_arch = "wasm32"))]
++pub fn from_embedded_stream(
++    stream: tokio::io::DuplexStream,
++    config: ClientConfig,
++) -> IpcClient<NativeTransport> {
++    IpcClient::new(NativeTransport::embedded(stream), config)
++}
++
++/// Android/iOS: use the app-hosted kernel when available. If it could not be
++/// started, only an explicitly CloudSync-selected profile may use configured
++/// WSS backup. LocalOnly returns ConnectFailed and never opens the network.
++#[cfg(any(target_os = "android", target_os = "ios"))]
++pub async fn connect_embedded_or_cloud_backup(
++    embedded_stream: Option<tokio::io::DuplexStream>,
++    backup_wss_url: Option<&str>,
++    storage_mode: StorageMode,
++    config: ClientConfig,
++) -> Result<IpcClient<NativeTransport>, ClientError> {
++    if let Some(stream) = embedded_stream {
++        return Ok(from_embedded_stream(stream, config));
++    }
++
++    let url = eligible_backup(ClientError::ConnectFailed, storage_mode, backup_wss_url)?;
++    let transport = NativeTransport::websocket(NativeWebSocketTransport::connect(url, config).await?);
++    Ok(IpcClient::new(transport, config))
++}
++
++#[cfg(any(target_os = "linux", target_os = "macos", windows, target_os = "android", target_os = "ios"))]
++fn eligible_backup<'a>(
++    primary_error: ClientError,
++    storage_mode: StorageMode,
++    backup_wss_url: Option<&'a str>,
++) -> Result<&'a str, ClientError> {
++    match primary_error {
++        ClientError::ConnectFailed | ClientError::ConnectTimeout
++            if storage_mode == StorageMode::CloudSync =>
++        {
++            backup_wss_url.ok_or(primary_error)
++        }
++        // LocalOnly never opens a network transport. Access denied is also
++        // terminal: do not bypass local endpoint permissions using the network.
++        other => Err(other),
++    }
++}
++
++#[cfg(not(target_arch = "wasm32"))]
++fn map_local_connect_error(error: std::io::Error) -> ClientError {
++    if error.kind() == std::io::ErrorKind::PermissionDenied
++        || (cfg!(windows) && error.raw_os_error() == Some(5)) // ERROR_ACCESS_DENIED
++    {
++        ClientError::TransportAccessDenied
++    } else {
++        ClientError::ConnectFailed
++    }
++}
++
++#[cfg(all(
++    test,
++    any(target_os = "linux", target_os = "macos", windows, target_os = "android", target_os = "ios")
++))]
++mod tests {
++    use super::eligible_backup;
++    use crate::error::ClientError;
++    use kinetib_ipc_protocol::StorageMode;
++
++    #[test]
++    fn local_only_never_selects_network_backup() {
++        assert_eq!(
++            eligible_backup(
++                ClientError::ConnectFailed,
++                StorageMode::LocalOnly,
++                Some("wss://api.example.test/ws/kinetib-ipc"),
++            ),
++            Err(ClientError::ConnectFailed),
++        );
++    }
++
++    #[test]
++    fn cloud_sync_uses_backup_only_for_connection_failures() {
++        assert_eq!(
++            eligible_backup(
++                ClientError::ConnectFailed,
++                StorageMode::CloudSync,
++                Some("wss://api.example.test/ws/kinetib-ipc"),
++            ),
++            Ok("wss://api.example.test/ws/kinetib-ipc"),
++        );
++        assert_eq!(
++            eligible_backup(
++                ClientError::TransportAccessDenied,
++                StorageMode::CloudSync,
++                Some("wss://api.example.test/ws/kinetib-ipc"),
++            ),
++            Err(ClientError::TransportAccessDenied),
++        );
++        assert_eq!(
++            eligible_backup(ClientError::MalformedResponse, StorageMode::CloudSync, Some("wss://api.example.test/ws/kinetib-ipc")),
++            Err(ClientError::MalformedResponse),
++        );
++    }
+ }
+diff --git a/kinetib_ipc_client/src/transport/mod.rs b/kinetib_ipc_client/src/transport/mod.rs
+index a7bde79..fe3ddff 100644
+--- a/kinetib_ipc_client/src/transport/mod.rs
++++ b/kinetib_ipc_client/src/transport/mod.rs
+@@ -7,6 +7,8 @@
+ mod browser_websocket;
+ #[cfg(not(target_arch = "wasm32"))]
+ mod connection;
++#[cfg(not(target_arch = "wasm32"))]
++pub mod native;
+ pub mod local_socket;
+ 
+ #[cfg(target_arch = "wasm32")]
+diff --git a/kinetib_ipc_client/src/transport/native.rs b/kinetib_ipc_client/src/transport/native.rs
+new file mode 100644
+index 0000000..a38179d
+--- /dev/null
++++ b/kinetib_ipc_client/src/transport/native.rs
+@@ -0,0 +1,53 @@
++//! One native transport type so local and backup selection has a stable client API.
++
++use super::{FramedConnection, PayloadTransport};
++use crate::error::TransportError;
++use std::future::Future;
++use tokio::io::DuplexStream;
++
++#[cfg(unix)]
++use tokio::net::UnixStream;
++#[cfg(windows)]
++use tokio::net::windows::named_pipe::NamedPipeClient;
++
++mod native_websocket;
++pub use native_websocket::NativeWebSocketTransport;
++
++pub enum NativeTransport {
++    #[cfg(unix)]
++    Unix(FramedConnection<UnixStream>),
++    #[cfg(windows)]
++    NamedPipe(FramedConnection<NamedPipeClient>),
++    /// App-hosted kernel channel for Android/iOS and embedded deployments.
++    Embedded(FramedConnection<DuplexStream>),
++    /// Only selected as a CloudSync backup after native local connect failure.
++    WebSocket(NativeWebSocketTransport),
++}
++
++impl NativeTransport {
++    pub fn embedded(stream: DuplexStream) -> Self {
++        Self::Embedded(FramedConnection::new(stream))
++    }
++
++    pub(super) fn websocket(transport: NativeWebSocketTransport) -> Self {
++        Self::WebSocket(transport)
++    }
++}
++
++impl PayloadTransport for NativeTransport {
++    fn exchange_payload<'a>(
++        &'a mut self,
++        payload: &'a [u8],
++    ) -> impl Future<Output = Result<Vec<u8>, TransportError>> + Send + 'a {
++        async move {
++            match self {
++                #[cfg(unix)]
++                Self::Unix(transport) => transport.exchange_payload(payload).await,
++                #[cfg(windows)]
++                Self::NamedPipe(transport) => transport.exchange_payload(payload).await,
++                Self::Embedded(transport) => transport.exchange_payload(payload).await,
++                Self::WebSocket(transport) => transport.exchange_payload(payload).await,
++            }
++        }
++    }
++}
+diff --git a/kinetib_ipc_client/src/transport/native_websocket.rs b/kinetib_ipc_client/src/transport/native_websocket.rs
+new file mode 100644
+index 0000000..cd2e455
+--- /dev/null
++++ b/kinetib_ipc_client/src/transport/native_websocket.rs
+@@ -0,0 +1,117 @@
++//! Native WSS transport used only after an eligible local IPC connection fails.
++//!
++//! Production URLs must use TLS and the fixed `/ws/kinetib-ipc` gateway path.
++//! The same IPC JSON payload is carried in one bounded binary WebSocket message.
++
++use crate::config::ClientConfig;
++use crate::error::{ClientError, TransportError};
++use crate::timeout::with_timeout;
++use crate::transport::PayloadTransport;
++use futures_util::{SinkExt, StreamExt};
++use kinetib_ipc_protocol::{MAX_PAYLOAD_BYTES, MAX_REQUEST_PAYLOAD_BYTES};
++use std::future::Future;
++use tokio::net::TcpStream;
++use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
++use tokio_tungstenite::tungstenite::Message;
++use tokio_tungstenite::{connect_async_with_config, MaybeTlsStream, WebSocketStream};
++
++const GATEWAY_PATH: &str = "/ws/kinetib-ipc";
++
++type NativeWebSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
++
++pub struct NativeWebSocketTransport {
++    socket: NativeWebSocket,
++}
++
++impl NativeWebSocketTransport {
++    pub(crate) async fn connect(
++        url: &str,
++        config: ClientConfig,
++    ) -> Result<Self, ClientError> {
++        if !is_secure_gateway_url(url) {
++            return Err(ClientError::ConnectFailed);
++        }
++
++        let connect = connect_async_with_config(url, Some(websocket_config()), false);
++        let (socket, _response) = with_timeout(config.connect_timeout(), connect)
++            .await
++            .map_err(|_| ClientError::ConnectTimeout)?
++            .map_err(|_| ClientError::ConnectFailed)?;
++        Ok(Self { socket })
++    }
++}
++
++impl PayloadTransport for NativeWebSocketTransport {
++    fn exchange_payload<'a>(
++        &'a mut self,
++        payload: &'a [u8],
++    ) -> impl Future<Output = Result<Vec<u8>, TransportError>> + Send + 'a {
++        async move {
++            if payload.len() > MAX_REQUEST_PAYLOAD_BYTES {
++                return Err(TransportError::PayloadTooLarge);
++            }
++
++            self.socket
++                .send(Message::Binary(payload.to_vec().into()))
++                .await
++                .map_err(|_| TransportError::Io)?;
++
++            loop {
++                match self.socket.next().await {
++                    Some(Ok(Message::Binary(bytes))) => {
++                        if bytes.len() > MAX_PAYLOAD_BYTES {
++                            return Err(TransportError::PayloadTooLarge);
++                        }
++                        return Ok(bytes.to_vec());
++                    }
++                    Some(Ok(Message::Ping(payload))) => {
++                        self.socket
++                            .send(Message::Pong(payload))
++                            .await
++                            .map_err(|_| TransportError::Io)?;
++                    }
++                    Some(Ok(Message::Pong(_))) => {}
++                    Some(Ok(Message::Close(_))) | None => return Err(TransportError::Closed),
++                    Some(Ok(_)) => return Err(TransportError::InvalidFrameLength),
++                    Some(Err(_)) => return Err(TransportError::Io),
++                }
++            }
++        }
++    }
++}
++
++fn websocket_config() -> WebSocketConfig {
++    WebSocketConfig {
++        max_message_size: Some(MAX_PAYLOAD_BYTES),
++        max_frame_size: Some(MAX_PAYLOAD_BYTES),
++        ..WebSocketConfig::default()
++    }
++}
++
++fn is_secure_gateway_url(url: &str) -> bool {
++    let Some(rest) = url.strip_prefix("wss://") else {
++        return false;
++    };
++    let Some((authority, path_and_query)) = rest.split_once('/') else {
++        return false;
++    };
++    !authority.is_empty()
++        && !authority.contains('@')
++        && !authority.contains('#')
++        && path_and_query == GATEWAY_PATH.trim_start_matches('/')
++}
++
++#[cfg(test)]
++mod tests {
++    use super::is_secure_gateway_url;
++
++    #[test]
++    fn accepts_only_the_secure_fixed_gateway_path() {
++        assert!(is_secure_gateway_url("wss://api.example.test/ws/kinetib-ipc"));
++        assert!(is_secure_gateway_url("wss://api.example.test:443/ws/kinetib-ipc"));
++        assert!(!is_secure_gateway_url("ws://api.example.test/ws/kinetib-ipc"));
++        assert!(!is_secure_gateway_url("wss://user@api.example.test/ws/kinetib-ipc"));
++        assert!(!is_secure_gateway_url("wss://api.example.test/other"));
++        assert!(!is_secure_gateway_url("wss://api.example.test/ws/kinetib-ipc?token=x"));
++    }
++}
+diff --git a/kinetib_ipc_client/tests/client_contract.rs b/kinetib_ipc_client/tests/client_contract.rs
+index ba34d6e..e2cff75 100644
+--- a/kinetib_ipc_client/tests/client_contract.rs
++++ b/kinetib_ipc_client/tests/client_contract.rs
+@@ -1,8 +1,9 @@
+ use kinetib_ipc_client::{ClientConfig, ClientError, IpcClient, PayloadTransport, TransportError};
+ use kinetib_ipc_protocol::{
+     decode_payload, encode_payload, AuthSession, BudgetPage, BudgetRecord, ChangeCursor,
+-    CloudStatusResponse, Command, ErrorCode, FeedbackCategory, FeedbackPlatform, FeedbackReceipt,
+-    FeedbackSubmissionRequest, IdentityProvider, IpcError, LoginResult, RecurringFrequency,
++    CloudStatusResponse, Command, EmiAccountPage, EmiAccountRecord, ErrorCode, FeedbackCategory,
++    FeedbackPlatform, FeedbackReceipt, FeedbackSubmissionRequest, IdentityProvider, IpcError,
++    LoginResult, RecurringFrequency,
+     RequestEnvelope, ResponseEnvelope, ResponsePayload, StorageMode, TransactionPage,
+     TransactionRecord, IPC_PROTOCOL_VERSION,
+ };
+@@ -283,6 +284,90 @@ async fn cloud_session_rejects_local_only_transaction_metadata() {
+     ));
+ }
+ 
++
++#[tokio::test]
++async fn local_only_emi_account_list_uses_typed_authenticated_v9_contract() {
++    let account = EmiAccountRecord {
++        id: 42,
++        sync_id: Uuid::from_u128(0x1234),
++        revision: 3,
++        schedule_revision: 2,
++        loan_kind: 1,
++        currency_code: *b"INR",
++        minor_unit_exponent: 2,
++        principal_minor: 2_500_000,
++        annual_rate_bps: 1_250,
++        apr_bps: None,
++        rate_behavior: 1,
++        benchmark: 0,
++        interest_method: 3,
++        compounds_per_year: 12,
++        tenure_months: 120,
++        upfront_fee_minor: 0,
++        monthly_fee_minor: 0,
++        first_due_epoch_day: 20_000,
++        is_active: true,
++    };
++    let valid_test_session_token = "a".repeat(64);
++    let auth = AuthSession {
++        session_token: valid_test_session_token.clone(),
++        storage_mode: StorageMode::LocalOnly,
++        device_id: None,
++        provider: IdentityProvider::EmailPassword,
++        expires_at_unix_seconds: Some(4_102_444_800),
++        refresh_token: None,
++        refresh_expires_at_unix_seconds: None,
++    };
++    let replies = vec![
++        response_bytes(
++            IPC_PROTOCOL_VERSION,
++            1,
++            Ok(ResponsePayload::Authenticated(auth)),
++        ),
++        response_bytes(
++            IPC_PROTOCOL_VERSION,
++            2,
++            Ok(ResponsePayload::EmiAccounts(EmiAccountPage {
++                items: vec![account.clone()],
++            })),
++        ),
++    ];
++    let (transport, sent) = MockTransport::new(replies);
++    let mut client = IpcClient::new(transport, ClientConfig::default());
++    client
++        .sign_in(
++            "local@example.test",
++            "correct-test-password",
++            StorageMode::LocalOnly,
++        )
++        .await
++        .expect("LocalOnly sign-in");
++
++    let page = client.list_emi_accounts().await.expect("EMI account page");
++    assert_eq!(page.items, vec![account]);
++
++    let captured = sent.lock().expect("captured requests");
++    assert_eq!(captured.len(), 2);
++    let list: RequestEnvelope = decode_payload(&captured[1]).expect("decode EMI list request");
++    assert_eq!(list.protocol_version, 9);
++    assert!(matches!(list.command, Command::ListEmiAccounts));
++    assert_eq!(
++        list.session_token.as_deref(),
++        Some(valid_test_session_token.as_str())
++    );
++}
++
++#[tokio::test]
++async fn emi_account_list_without_session_never_reaches_transport() {
++    let (transport, sent) = MockTransport::new(Vec::new());
++    let mut client = IpcClient::new(transport, ClientConfig::default());
++    assert!(matches!(
++        client.list_emi_accounts().await,
++        Err(ClientError::NotAuthenticated)
++    ));
++    assert!(sent.lock().expect("captured requests").is_empty());
++}
++
+ #[tokio::test]
+ async fn transaction_request_without_login_never_reaches_transport() {
+     let (transport, sent) = MockTransport::new(Vec::new());
+diff --git a/kinetib_ipc_protocol/src/command.rs b/kinetib_ipc_protocol/src/command.rs
+index 591b05c..8b50751 100644
+--- a/kinetib_ipc_protocol/src/command.rs
++++ b/kinetib_ipc_protocol/src/command.rs
+@@ -100,6 +100,8 @@ pub enum Command {
+     /// Revoke this device's cloud session and select local-only mode without
+     /// deleting the cloud account or any existing cloud data.
+     SwitchToLocalOnly,
++    /// List the current authenticated profile's bounded EMI account collection.
++    ListEmiAccounts,
+     /// Request a bounded page of transaction records.
+     ListTransactions { page: u32, page_size: u16 },
+     /// Create a transaction in the session's explicitly selected storage scope.
+@@ -230,6 +232,7 @@ impl fmt::Debug for Command {
+                 )
+                 .finish(),
+             Self::SwitchToLocalOnly => formatter.write_str("SwitchToLocalOnly"),
++            Self::ListEmiAccounts => formatter.write_str("ListEmiAccounts"),
+             Self::ListTransactions { page, page_size } => formatter
+                 .debug_struct("ListTransactions")
+                 .field("page", page)
+diff --git a/kinetib_ipc_protocol/src/dto/emi.rs b/kinetib_ipc_protocol/src/dto/emi.rs
+new file mode 100644
+index 0000000..946747f
+--- /dev/null
++++ b/kinetib_ipc_protocol/src/dto/emi.rs
+@@ -0,0 +1,176 @@
++//! Bounded EMI account-list response DTOs.
++//!
++//! The wire contract is deliberately independent from database and finance
++//! crate types. Numeric enum codes are stable protocol values and are mapped
++//! explicitly by the kernel adapter.
++
++use serde::{Deserialize, Serialize};
++use uuid::Uuid;
++
++pub const MAX_EMI_ACCOUNTS_PER_RESPONSE: usize = 32;
++pub const MAX_EMI_TENURE_MONTHS: u16 = 600;
++pub const MAX_EMI_ANNUAL_RATE_BPS: u32 = 100_000;
++
++#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
++#[serde(deny_unknown_fields)]
++pub struct EmiAccountRecord {
++    pub id: i64,
++    /// Stable identity scoped to the authenticated profile. Its presence does
++    /// not imply CloudSync consent or cross-device visibility.
++    pub sync_id: Uuid,
++    pub revision: i64,
++    pub schedule_revision: i64,
++    /// Stable codes: Personal=1, Home=2, Vehicle=3, Education=4,
++    /// Business=5, Medical=6, Other=255.
++    pub loan_kind: u8,
++    /// Three uppercase ASCII ISO currency code bytes, e.g. INR.
++    pub currency_code: [u8; 3],
++    pub minor_unit_exponent: u8,
++    pub principal_minor: i64,
++    pub annual_rate_bps: u32,
++    pub apr_bps: Option<u32>,
++    /// Fixed=1, Variable=2.
++    pub rate_behavior: u8,
++    /// None=0, Prime=1, UserDefined=2.
++    pub benchmark: u8,
++    /// Simple=1, Compound=2, ReducingBalance=3, AddOn=4,
++    /// DiscountedUpfront=5.
++    pub interest_method: u8,
++    pub compounds_per_year: u8,
++    pub tenure_months: u16,
++    pub upfront_fee_minor: i64,
++    pub monthly_fee_minor: i64,
++    pub first_due_epoch_day: i64,
++    pub is_active: bool,
++}
++
++impl EmiAccountRecord {
++    pub fn is_well_formed(&self) -> bool {
++        self.id > 0
++            && !self.sync_id.is_nil()
++            && self.revision > 0
++            && self.schedule_revision > 0
++            && matches!(self.loan_kind, 1..=6 | 255)
++            && self.currency_code.iter().all(u8::is_ascii_uppercase)
++            && self.minor_unit_exponent <= 3
++            && self.principal_minor > 0
++            && self.annual_rate_bps <= MAX_EMI_ANNUAL_RATE_BPS
++            && self
++                .apr_bps
++                .map_or(true, |rate| rate <= MAX_EMI_ANNUAL_RATE_BPS)
++            && matches!(self.rate_behavior, 1 | 2)
++            && matches!(self.benchmark, 0..=2)
++            && matches!(self.interest_method, 1..=5)
++            && self.compounds_per_year <= 365
++            && (1..=MAX_EMI_TENURE_MONTHS).contains(&self.tenure_months)
++            && self.upfront_fee_minor >= 0
++            && self.monthly_fee_minor >= 0
++            && self.first_due_epoch_day >= 0
++    }
++}
++
++#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
++#[serde(deny_unknown_fields)]
++pub struct EmiAccountPage {
++    pub items: Vec<EmiAccountRecord>,
++}
++
++impl EmiAccountPage {
++    /// Validate the hard response bound, every record, and duplicate identity.
++    /// This is allocation-free and bounded by 32×32 comparisons.
++    pub fn is_well_formed(&self) -> bool {
++        if self.items.len() > MAX_EMI_ACCOUNTS_PER_RESPONSE {
++            return false;
++        }
++
++        for (index, record) in self.items.iter().enumerate() {
++            if !record.is_well_formed() {
++                return false;
++            }
++            if self.items[..index].iter().any(|previous| {
++                previous.id == record.id || previous.sync_id == record.sync_id
++            }) {
++                return false;
++            }
++        }
++
++        true
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{EmiAccountPage, EmiAccountRecord, MAX_EMI_ACCOUNTS_PER_RESPONSE};
++    use uuid::Uuid;
++
++    fn sample(id: i64) -> EmiAccountRecord {
++        EmiAccountRecord {
++            id,
++            sync_id: Uuid::from_u128(id as u128),
++            revision: 1,
++            schedule_revision: 1,
++            loan_kind: 1,
++            currency_code: *b"INR",
++            minor_unit_exponent: 2,
++            principal_minor: 1_000_000,
++            annual_rate_bps: 1_200,
++            apr_bps: None,
++            rate_behavior: 1,
++            benchmark: 0,
++            interest_method: 3,
++            compounds_per_year: 12,
++            tenure_months: 120,
++            upfront_fee_minor: 0,
++            monthly_fee_minor: 0,
++            first_due_epoch_day: 20_000,
++            is_active: true,
++        }
++    }
++
++    #[test]
++    fn accepts_empty_and_bounded_pages() {
++        assert!(EmiAccountPage { items: Vec::new() }.is_well_formed());
++        assert!(EmiAccountPage {
++            items: (1..=MAX_EMI_ACCOUNTS_PER_RESPONSE as i64)
++                .map(sample)
++                .collect(),
++        }
++        .is_well_formed());
++    }
++
++    #[test]
++    fn rejects_oversized_or_duplicate_account_pages() {
++        assert!(!EmiAccountPage {
++            items: (1..=MAX_EMI_ACCOUNTS_PER_RESPONSE as i64 + 1)
++                .map(sample)
++                .collect(),
++        }
++        .is_well_formed());
++
++        let mut duplicate = sample(1);
++        duplicate.id = 2;
++        assert!(!EmiAccountPage {
++            items: vec![sample(1), duplicate],
++        }
++        .is_well_formed());
++    }
++
++    #[test]
++    fn rejects_invalid_identity_revision_currency_and_terms() {
++        let mut account = sample(1);
++        account.sync_id = Uuid::nil();
++        assert!(!account.is_well_formed());
++
++        let mut account = sample(1);
++        account.schedule_revision = 0;
++        assert!(!account.is_well_formed());
++
++        let mut account = sample(1);
++        account.currency_code = *b"InR";
++        assert!(!account.is_well_formed());
++
++        let mut account = sample(1);
++        account.tenure_months = 601;
++        assert!(!account.is_well_formed());
++    }
++}
+diff --git a/kinetib_ipc_protocol/src/dto/mod.rs b/kinetib_ipc_protocol/src/dto/mod.rs
+index 377f9a3..4697de9 100644
+--- a/kinetib_ipc_protocol/src/dto/mod.rs
++++ b/kinetib_ipc_protocol/src/dto/mod.rs
+@@ -3,6 +3,7 @@
+ pub mod auth;
+ pub mod budget;
+ pub mod cloud_sync;
++pub mod emi;
+ pub mod feedback;
+ pub mod transaction;
+ 
+@@ -20,6 +21,7 @@ pub use cloud_sync::{
+     SyncConflictResolutionResponse, SyncCursorAcknowledgement, SyncOperationStatusResponse,
+     SyncOperationsResponse, SynchronizationReadyResponse,
+ };
++pub use emi::{EmiAccountPage, EmiAccountRecord};
+ pub use feedback::FeedbackStatusResponse;
+ pub use transaction::{
+     CreateTransactionRequest, DeleteTransactionResult, FieldChange, RecurringFrequency,
+diff --git a/kinetib_ipc_protocol/src/lib.rs b/kinetib_ipc_protocol/src/lib.rs
+index 8680d4b..20df549 100644
+--- a/kinetib_ipc_protocol/src/lib.rs
++++ b/kinetib_ipc_protocol/src/lib.rs
+@@ -19,7 +19,8 @@ pub use command::Command;
+ pub use dto::{
+     BudgetPage, BudgetRecord, CloudDeviceRevocationResult, CloudDeviceSummary, CloudStatusResponse,
+     CreateBudgetRequest, CreateTransactionRequest, DeleteBudgetRequest, DeleteBudgetResult,
+-    DeleteTransactionResult, FeedbackStatusResponse, FieldChange, GoogleAuthChallenge,
++    DeleteTransactionResult, EmiAccountPage, EmiAccountRecord, FeedbackStatusResponse, FieldChange,
++    GoogleAuthChallenge,
+     LocalOnlyTransitionResponse, LoginResult, RecurringFrequency, RegisterCloudDeviceRequest,
+     RegisterCloudDeviceResponse, SyncChangePage, SyncConflictResolutionResponse,
+     SyncCursorAcknowledgement, SyncOperationStatusResponse, SyncOperationsResponse,
+diff --git a/kinetib_ipc_protocol/src/response.rs b/kinetib_ipc_protocol/src/response.rs
+index b4e75cf..9167abd 100644
+--- a/kinetib_ipc_protocol/src/response.rs
++++ b/kinetib_ipc_protocol/src/response.rs
+@@ -2,7 +2,8 @@
+ 
+ use crate::dto::{
+     AuthSession, BudgetPage, BudgetRecord, CloudDeviceRevocationResult, CloudStatusResponse,
+-    DeleteBudgetResult, DeleteTransactionResult, FeedbackStatusResponse, GoogleAuthChallenge,
++    DeleteBudgetResult, DeleteTransactionResult, EmiAccountPage, FeedbackStatusResponse,
++    GoogleAuthChallenge,
+     LocalOnlyTransitionResponse, LoginResult, LogoutResult, RegisterCloudDeviceResponse,
+     SessionStatus, SyncChangePage, SyncConflictResolutionResponse, SyncCursorAcknowledgement,
+     SyncOperationStatusResponse, SyncOperationsResponse, SynchronizationReadyResponse,
+@@ -51,6 +52,7 @@ pub enum ResponsePayload {
+     LocalOnlyTransitioned(LocalOnlyTransitionResponse),
+     /// Server acknowledged logout; `revoked=false` means already expired/revoked.
+     LoggedOut(LogoutResult),
++    EmiAccounts(EmiAccountPage),
+     Transactions(TransactionPage),
+     TransactionCreated(TransactionRecord),
+     TransactionUpdated(TransactionRecord),
+@@ -145,6 +147,11 @@ impl fmt::Debug for ResponsePayload {
+                 .field(result)
+                 .finish(),
+             Self::LoggedOut(result) => formatter.debug_tuple("LoggedOut").field(result).finish(),
++            Self::EmiAccounts(page) => formatter
++                .debug_struct("EmiAccounts")
++                .field("item_count", &page.items.len())
++                .field("records", &"[REDACTED]")
++                .finish(),
+             Self::Transactions(page) => formatter
+                 .debug_struct("Transactions")
+                 .field("page", &page.page)
+diff --git a/kinetib_ipc_protocol/src/validation.rs b/kinetib_ipc_protocol/src/validation.rs
+index 0062a2c..8e41514 100644
+--- a/kinetib_ipc_protocol/src/validation.rs
++++ b/kinetib_ipc_protocol/src/validation.rs
+@@ -109,6 +109,7 @@ impl RequestEnvelope {
+             }
+             Command::Logout
+             | Command::CheckSession
++            | Command::ListEmiAccounts
+             | Command::ListTransactions { .. }
+             | Command::CreateTransaction { .. }
+             | Command::UpdateTransaction { .. }
+diff --git a/kinetib_ipc_protocol/src/version.rs b/kinetib_ipc_protocol/src/version.rs
+index c5de948..f7cdac8 100644
+--- a/kinetib_ipc_protocol/src/version.rs
++++ b/kinetib_ipc_protocol/src/version.rs
+@@ -19,11 +19,13 @@
+ //! - Version 8 adds required EMI-aware budget response fields for planned
+ //!   commitments, committed totals and committed utilization. Older version-7
+ //!   peers cannot safely deserialize these fields; version-8 readers require them.
++//! - Version 9 adds the typed, authenticated EMI account-list request and response.
++//!   Version-8 peers cannot decode the new command/response variants.
+ //! - Unknown versions are rejected.
+ //! - Backward compatibility must be introduced explicitly and tested.
+ 
+ /// Current IPC protocol version.
+-pub const IPC_PROTOCOL_VERSION: u16 = 8;
++pub const IPC_PROTOCOL_VERSION: u16 = 9;
+ 
+ /// Returns whether this implementation accepts the supplied protocol version.
+ ///
+@@ -49,8 +51,8 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn rejects_previous_v6_version() {
+-        assert!(!is_supported_protocol_version(6));
++    fn rejects_previous_v8_version() {
++        assert!(!is_supported_protocol_version(8));
+     }
+ 
+     #[test]
+diff --git a/kinetib_ipc_protocol/tests/protocol_compatibility.rs b/kinetib_ipc_protocol/tests/protocol_compatibility.rs
+index 3bfab7d..f0d5c68 100644
+--- a/kinetib_ipc_protocol/tests/protocol_compatibility.rs
++++ b/kinetib_ipc_protocol/tests/protocol_compatibility.rs
+@@ -11,12 +11,13 @@ use kinetib_ipc_protocol::{
+ #[test]
+ fn current_protocol_version_is_explicitly_pinned() {
+     // Incrementing this value requires an intentional compatibility review.
+-    assert_eq!(IPC_PROTOCOL_VERSION, 8);
++    assert_eq!(IPC_PROTOCOL_VERSION, 9);
+     assert!(is_supported_protocol_version(IPC_PROTOCOL_VERSION));
+     assert!(!is_supported_protocol_version(0));
+     assert!(!is_supported_protocol_version(4));
+     assert!(!is_supported_protocol_version(6));
+     assert!(!is_supported_protocol_version(7));
++    assert!(!is_supported_protocol_version(8));
+     assert!(!is_supported_protocol_version(u16::MAX));
+ }
+ 
+@@ -36,7 +37,7 @@ fn login_request_wire_shape_is_stable() {
+     assert_eq!(
+         value,
+         serde_json::json!({
+-            "protocol_version": 8,
++            "protocol_version": 9,
+             "request_id": 7,
+             "command": {
+                 "type": "login",
+@@ -68,6 +69,25 @@ fn command_variant_names_are_stable_snake_case() {
+     assert_eq!(list["payload"]["page_size"], 10);
+ }
+ 
++#[test]
++fn emi_account_list_command_and_response_wire_shapes_are_stable() {
++    let command = serde_json::to_value(Command::ListEmiAccounts)
++        .expect("serialize EMI account-list command");
++    assert_eq!(command["type"], "list_emi_accounts");
++    assert!(command.get("payload").is_none());
++
++    let response = ResponsePayload::EmiAccounts(kinetib_ipc_protocol::EmiAccountPage {
++        items: Vec::new(),
++    });
++    let value = serde_json::to_value(&response).expect("serialize EMI account-list response");
++    assert_eq!(value["type"], "emi_accounts");
++    assert_eq!(value["payload"]["items"], serde_json::json!([]));
++    assert_eq!(
++        serde_json::from_value::<ResponsePayload>(value).expect("deserialize EMI page"),
++        response,
++    );
++}
++
+ #[test]
+ fn response_variant_names_and_dto_fields_are_stable() {
+     let response = ResponsePayload::Transactions(TransactionPage {
+diff --git a/kinetib_ipc_protocol/tests/protocol_roundtrip.rs b/kinetib_ipc_protocol/tests/protocol_roundtrip.rs
+index ec38a15..f141bb8 100644
+--- a/kinetib_ipc_protocol/tests/protocol_roundtrip.rs
++++ b/kinetib_ipc_protocol/tests/protocol_roundtrip.rs
+@@ -2,8 +2,9 @@
+ 
+ use kinetib_ipc_protocol::{
+     decode_payload, encode_payload, BudgetPage, BudgetRecord, Command, CreateBudgetRequest,
+-    ErrorCode, IpcError, LoginResult, RecurringFrequency, RequestEnvelope, ResponseEnvelope,
+-    ResponsePayload, TransactionPage, TransactionRecord, IPC_PROTOCOL_VERSION, MAX_PAYLOAD_BYTES,
++    EmiAccountPage, ErrorCode, IpcError, LoginResult, RecurringFrequency, RequestEnvelope,
++    ResponseEnvelope, ResponsePayload, TransactionPage, TransactionRecord,
++    IPC_PROTOCOL_VERSION, MAX_PAYLOAD_BYTES,
+ };
+ use uuid::Uuid;
+ 
+@@ -185,3 +186,43 @@ fn invalid_budget_minor_units_are_rejected_before_dispatch() {
+     };
+     assert!(request.validate().is_err());
+ }
++
++
++#[test]
++fn emi_account_list_request_and_empty_response_round_trip() {
++    let request = RequestEnvelope {
++        protocol_version: IPC_PROTOCOL_VERSION,
++        request_id: 401,
++        session_token: Some("a".repeat(64)),
++        command: Command::ListEmiAccounts,
++    };
++    assert_eq!(request.validate(), Ok(()));
++
++    let encoded_request = encode_payload(&request).expect("encode EMI account-list request");
++    let decoded_request: RequestEnvelope =
++        decode_payload(&encoded_request).expect("decode EMI account-list request");
++    assert_eq!(decoded_request, request);
++
++    let response = ResponseEnvelope {
++        protocol_version: IPC_PROTOCOL_VERSION,
++        request_id: 401,
++        result: Ok(ResponsePayload::EmiAccounts(EmiAccountPage {
++            items: Vec::new(),
++        })),
++    };
++    let encoded_response = encode_payload(&response).expect("encode EMI account-list response");
++    let decoded_response: ResponseEnvelope =
++        decode_payload(&encoded_response).expect("decode EMI account-list response");
++    assert_eq!(decoded_response, response);
++}
++
++#[test]
++fn emi_account_list_requires_an_authenticated_envelope() {
++    let request = RequestEnvelope {
++        protocol_version: IPC_PROTOCOL_VERSION,
++        request_id: 402,
++        session_token: None,
++        command: Command::ListEmiAccounts,
++    };
++    assert!(request.validate().is_err());
++}
+diff --git a/kinetib_kernel/Cargo.toml b/kinetib_kernel/Cargo.toml
+index a0f1afe..9a6beb8 100644
+--- a/kinetib_kernel/Cargo.toml
++++ b/kinetib_kernel/Cargo.toml
+@@ -30,3 +30,7 @@ dotenvy = "0.15"
+ 
+ [dev-dependencies]
+ bcrypt = "0.15"
++
++[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
++tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
++tokio-rustls = "0.26.6"
+diff --git a/kinetib_kernel/src/ipc/connection.rs b/kinetib_kernel/src/ipc/connection.rs
+index b5cb653..ffd2fb9 100644
+--- a/kinetib_kernel/src/ipc/connection.rs
++++ b/kinetib_kernel/src/ipc/connection.rs
+@@ -1,4 +1,8 @@
+-//! One persistent local IPC connection, one bounded frame at a time.
++//! Transport-independent IPC request processing.
++//!
++//! Stream framing is shared by Unix sockets, Windows named pipes and the
++//! mobile in-process duplex transport. WebSocket messages call the same
++//! `process_payload` function without the byte-stream frame header.
+ 
+ use crate::ipc::dispatch::dispatch;
+ use crate::ipc::framing::{read_payload, write_payload, FrameIoError};
+@@ -11,11 +15,12 @@ use kinetib_ipc_protocol::{
+ use std::sync::Arc;
+ use std::time::Duration;
+ use thiserror::Error;
+-use tokio::net::UnixStream;
++use tokio::io::{AsyncRead, AsyncWrite, DuplexStream};
+ use tokio::time::timeout;
+ use zeroize::{Zeroize, Zeroizing};
+ 
+ const FRAME_READ_TIMEOUT: Duration = Duration::from_secs(30);
++const EMBEDDED_CHANNEL_CAPACITY_BYTES: usize = 64 * 1024;
+ 
+ #[derive(Debug, Error)]
+ pub enum ConnectionError {
+@@ -25,13 +30,25 @@ pub enum ConnectionError {
+     Encoding(CodecError),
+     #[error("IPC connection timed out")]
+     Timeout,
++    #[cfg(not(any(target_os = "android", target_os = "ios")))]
++    #[error("IPC WebSocket transport failed")]
++    WebSocket(#[from] tokio_tungstenite::tungstenite::Error),
++    #[error("IPC WebSocket message is not a bounded binary payload")]
++    InvalidWebSocketMessage,
+ }
+ 
+-pub async fn serve_connection(
+-    mut stream: UnixStream,
++/// Serve any bounded asynchronous byte stream using the common FTIP framing.
++///
++/// `S` is intentionally transport-agnostic: Unix sockets, named pipes and the
++/// app-hosted mobile duplex channel all use exactly this request processor.
++pub async fn serve_connection<S>(
++    mut stream: S,
+     state: Arc<KernelState>,
+     metrics: Arc<Metrics>,
+-) -> Result<(), ConnectionError> {
++) -> Result<(), ConnectionError>
++where
++    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
++{
+     loop {
+         let payload = timeout(FRAME_READ_TIMEOUT, read_payload(&mut stream))
+             .await
+@@ -39,64 +56,96 @@ pub async fn serve_connection(
+         let Some(payload) = payload else {
+             return Ok(());
+         };
+-        // Frames can contain passwords, bearer tokens, Google ID tokens and
+-        // financial payloads. Clear the serialized bytes on every exit path.
+-        let payload = Zeroizing::new(payload);
+ 
+-        let request: RequestEnvelope = match decode_payload(payload.as_slice()) {
+-            Ok(request) => request,
+-            Err(error) => {
+-                metrics.frame_rejected();
+-                tracing::warn!(error = ?error, "closing connection after malformed IPC payload");
+-                return Ok(()); // No trustworthy request_id is available to correlate an error.
+-            }
+-        };
+-        // The request is fully owned after deserialization; release the raw
+-        // frame buffer before building a potentially large response.
+-        drop(payload);
+-
+-        metrics.request_received();
+-        let mut response = dispatch(&state, request).await;
+-
+-        let encoded_result = encode_payload(&response);
+-
+-        tracing::debug!(
+-            request_id = response.request_id,
+-            protocol_version = response.protocol_version,
+-            result_is_ok = response.result.is_ok(),
+-            encoding_succeeded = encoded_result.is_ok(),
+-            encoded_bytes = encoded_result
+-                .as_ref()
+-                .map(|bytes| bytes.len())
+-                .unwrap_or(0),
+-            "KINETIB IPC RESPONSE"
+-        );
+-        zeroize_sensitive_response(&mut response);
+-        let encoded = match encoded_result {
+-            Ok(encoded) => encoded,
+-            Err(CodecError::PayloadTooLarge) => {
+-                // Never attempt to send an oversized response. Fall back to a
+-                // minimal stable error envelope; this should be rare because
+-                // the application service already applies a conservative cap.
+-                let fallback = ResponseEnvelope {
+-                    protocol_version: IPC_PROTOCOL_VERSION,
+-                    request_id: response.request_id,
+-                    result: Err(IpcError {
+-                        code: ErrorCode::Internal,
+-                    }),
+-                };
+-                encode_payload(&fallback).map_err(ConnectionError::Encoding)?
+-            }
+-            Err(error) => return Err(ConnectionError::Encoding(error)),
++        let Some(encoded) = process_payload(payload, &state, &metrics).await? else {
++            // Malformed payloads have no trustworthy request ID to correlate.
++            return Ok(());
+         };
+-        let encoded = Zeroizing::new(encoded);
+         write_payload(&mut stream, encoded.as_slice()).await?;
+         metrics.response_sent();
+     }
+ }
+ 
+-/// Clear secrets and user-provided device labels after response serialization.
+-/// The serialized frame is separately held in a zeroizing allocation.
++/// Start an app-hosted kernel connection over a bounded in-process channel.
++///
++/// Mobile hosts call this from their active Tokio runtime and wrap the returned
++/// stream in `kinetib_ipc_client::FramedConnection`. It avoids daemon/process
++/// assumptions on Android and iOS while keeping protocol and dispatch identical.
++pub fn spawn_in_process_channel(
++    state: Arc<KernelState>,
++    metrics: Arc<Metrics>,
++) -> DuplexStream {
++    let (client, kernel) = tokio::io::duplex(EMBEDDED_CHANNEL_CAPACITY_BYTES);
++    tokio::spawn(async move {
++        if let Err(error) = serve_connection(kernel, state, metrics).await {
++            tracing::debug!(error = %error, "embedded IPC channel closed");
++        }
++    });
++    client
++}
++
++/// Decode, validate, dispatch and encode one complete IPC payload.
++///
++/// The payload and encoded response are held in zeroizing allocations. The
++/// function is shared by stream transports and the secure WebSocket gateway.
++pub(crate) async fn process_payload(
++    payload: Vec<u8>,
++    state: &Arc<KernelState>,
++    metrics: &Arc<Metrics>,
++) -> Result<Option<Zeroizing<Vec<u8>>>, ConnectionError> {
++    if payload.len() > kinetib_ipc_protocol::MAX_REQUEST_PAYLOAD_BYTES {
++        metrics.frame_rejected();
++        return Ok(None);
++    }
++
++    let payload = Zeroizing::new(payload);
++    let request: RequestEnvelope = match decode_payload(payload.as_slice()) {
++        Ok(request) => request,
++        Err(error) => {
++            metrics.frame_rejected();
++            tracing::warn!(error = ?error, "closing connection after malformed IPC payload");
++            return Ok(None);
++        }
++    };
++    drop(payload);
++
++    metrics.request_received();
++    let mut response = dispatch(state, request).await;
++    let encoded_result = encode_payload(&response);
++
++    tracing::debug!(
++        request_id = response.request_id,
++        protocol_version = response.protocol_version,
++        result_is_ok = response.result.is_ok(),
++        encoding_succeeded = encoded_result.is_ok(),
++        encoded_bytes = encoded_result
++            .as_ref()
++            .map(|bytes| bytes.len())
++            .unwrap_or(0),
++        "KINETIB IPC RESPONSE"
++    );
++    zeroize_sensitive_response(&mut response);
++
++    let encoded = match encoded_result {
++        Ok(encoded) => encoded,
++        Err(CodecError::PayloadTooLarge) => {
++            let fallback = ResponseEnvelope {
++                protocol_version: IPC_PROTOCOL_VERSION,
++                request_id: response.request_id,
++                result: Err(IpcError {
++                    code: ErrorCode::Internal,
++                }),
++            };
++            encode_payload(&fallback).map_err(ConnectionError::Encoding)?
++        }
++        Err(error) => return Err(ConnectionError::Encoding(error)),
++    };
++
++    Ok(Some(Zeroizing::new(encoded)))
++}
++
++/// Clear sensitive response fields after serialization. The serialized payload
++/// is separately held in a zeroizing allocation until the transport write ends.
+ fn zeroize_sensitive_response(response: &mut ResponseEnvelope) {
+     if let Ok(payload) = &mut response.result {
+         match payload {
+@@ -117,6 +166,32 @@ fn zeroize_sensitive_response(response: &mut ResponseEnvelope) {
+                     device.display_name.zeroize();
+                 }
+             }
++            kinetib_ipc_protocol::ResponsePayload::EmiAccounts(page) => {
++                for record in &mut page.items {
++                    record.id.zeroize();
++                    record.sync_id = uuid::Uuid::nil();
++                    record.revision.zeroize();
++                    record.schedule_revision.zeroize();
++                    record.loan_kind.zeroize();
++                    record.currency_code.zeroize();
++                    record.minor_unit_exponent.zeroize();
++                    record.principal_minor.zeroize();
++                    record.annual_rate_bps.zeroize();
++                    if let Some(apr_bps) = record.apr_bps.as_mut() {
++                        apr_bps.zeroize();
++                    }
++                    record.rate_behavior.zeroize();
++                    record.benchmark.zeroize();
++                    record.interest_method.zeroize();
++                    record.compounds_per_year.zeroize();
++                    record.tenure_months.zeroize();
++                    record.upfront_fee_minor.zeroize();
++                    record.monthly_fee_minor.zeroize();
++                    record.first_due_epoch_day.zeroize();
++                    record.is_active = false;
++                }
++                page.items.clear();
++            }
+             _ => {}
+         }
+     }
+diff --git a/kinetib_kernel/src/ipc/dispatch.rs b/kinetib_kernel/src/ipc/dispatch.rs
+index a58f8bb..5437c41 100644
+--- a/kinetib_kernel/src/ipc/dispatch.rs
++++ b/kinetib_kernel/src/ipc/dispatch.rs
+@@ -10,6 +10,10 @@ use crate::handlers::feedback;
+ use crate::sessions::SessionIdentity;
+ use crate::state::KernelState;
+ use kinetib_app::budgets::{self as budgets, BudgetError, BudgetView, NewBudget};
++use kinetib_app::emi::{
++    self as emi, EmiAccountView, EmiServiceError, InterestMethod, LoanKind, RateBehavior,
++    RateBenchmark,
++};
+ use kinetib_app::transactions::{
+     self as tx, FieldChange as AppFieldChange, NewTransaction, TransactionError,
+     TransactionRecurringFrequency, TransactionUpdate,
+@@ -17,8 +21,9 @@ use kinetib_app::transactions::{
+ use kinetib_ipc_protocol::{
+     BudgetPage, BudgetRecord, Command, CreateBudgetRequest, CreateTransactionRequest,
+     DeleteBudgetResult, DeleteTransactionResult, ErrorCode, FeedbackSubmissionRequest, FieldChange,
+-    IpcError, LogoutResult, RecurringFrequency, RequestEnvelope, RequestValidationError,
+-    ResponseEnvelope, ResponsePayload, SessionStatus, StorageMode, TransactionPage,
++    EmiAccountPage, EmiAccountRecord, IpcError, LogoutResult, RecurringFrequency, RequestEnvelope,
++    RequestValidationError, ResponseEnvelope, ResponsePayload, SessionStatus, StorageMode,
++    TransactionPage,
+     TransactionReceiptData, TransactionRecord, UpdateBudgetRequest, UpdateTransactionRequest,
+     IPC_PROTOCOL_VERSION,
+ };
+@@ -183,6 +188,7 @@ pub async fn dispatch(state: &Arc<KernelState>, mut request: RequestEnvelope) ->
+             | Command::SwitchToLocalOnly => {
+                 dispatch_cloud_v5_not_implemented(state, session_token).await
+             }
++            Command::ListEmiAccounts => dispatch_emi_accounts(state, session_token).await,
+             Command::ListTransactions { page, page_size } => {
+                 dispatch_transaction(
+                     state,
+@@ -317,6 +323,125 @@ async fn dispatch_feedback(
+         })
+ }
+ 
++/// Authenticated EMI account listing. Storage selection comes only from the
++/// server-side session; the request never carries a user ID or storage selector.
++async fn dispatch_emi_accounts(
++    state: &Arc<KernelState>,
++    session_token: Option<&str>,
++) -> Result<ResponsePayload, IpcError> {
++    let identity = authenticate_session(state, session_token.unwrap_or_default())
++        .await
++        .map_err(|_| IpcError {
++            code: ErrorCode::Unauthenticated,
++        })?;
++
++    let accounts = match identity.storage_mode {
++        StorageMode::LocalOnly => {
++            emi::list_accounts_local(&state.local_db, &identity.principal).await
++        }
++        StorageMode::CloudSync => {
++            if !state.cloud_schema_ready.load(Ordering::Acquire) {
++                return Err(IpcError {
++                    code: ErrorCode::Busy,
++                });
++            }
++            let db = state.db.as_ref().ok_or(IpcError {
++                code: ErrorCode::Internal,
++            })?;
++            emi::list_accounts(db, &identity.principal).await
++        }
++    }
++    .map_err(|error| {
++        let code = emi_error_code(&error);
++        tracing::warn!(error = %error, "EMI account-list request failed");
++        IpcError { code }
++    })?;
++
++    let page = EmiAccountPage {
++        items: accounts.into_iter().map(map_emi_account_record).collect(),
++    };
++    if !page.is_well_formed() {
++        return Err(IpcError {
++            code: ErrorCode::Internal,
++        });
++    }
++
++    Ok(ResponsePayload::EmiAccounts(page))
++}
++
++fn map_emi_account_record(account: EmiAccountView) -> EmiAccountRecord {
++    let terms = account.terms;
++    EmiAccountRecord {
++        id: account.id,
++        sync_id: account.sync_id,
++        revision: account.revision,
++        schedule_revision: account.schedule_revision,
++        loan_kind: loan_kind_code(terms.loan_kind),
++        currency_code: terms.currency_code,
++        minor_unit_exponent: terms.minor_unit_exponent,
++        principal_minor: terms.principal_minor,
++        annual_rate_bps: terms.annual_rate_bps,
++        apr_bps: terms.apr_bps,
++        rate_behavior: rate_behavior_code(terms.rate_behavior),
++        benchmark: rate_benchmark_code(terms.benchmark),
++        interest_method: interest_method_code(terms.interest_method),
++        compounds_per_year: terms.compounds_per_year,
++        tenure_months: terms.tenure_months,
++        upfront_fee_minor: terms.upfront_fee_minor,
++        monthly_fee_minor: terms.monthly_fee_minor,
++        first_due_epoch_day: terms.first_due_epoch_day,
++        is_active: account.is_active,
++    }
++}
++
++fn loan_kind_code(value: LoanKind) -> u8 {
++    match value {
++        LoanKind::Personal => 1,
++        LoanKind::Home => 2,
++        LoanKind::Vehicle => 3,
++        LoanKind::Education => 4,
++        LoanKind::Business => 5,
++        LoanKind::Medical => 6,
++        LoanKind::Other => 255,
++    }
++}
++
++fn rate_behavior_code(value: RateBehavior) -> u8 {
++    match value {
++        RateBehavior::Fixed => 1,
++        RateBehavior::Variable => 2,
++    }
++}
++
++fn rate_benchmark_code(value: RateBenchmark) -> u8 {
++    match value {
++        RateBenchmark::None => 0,
++        RateBenchmark::Prime => 1,
++        RateBenchmark::UserDefined => 2,
++    }
++}
++
++fn interest_method_code(value: InterestMethod) -> u8 {
++    match value {
++        InterestMethod::Simple => 1,
++        InterestMethod::Compound => 2,
++        InterestMethod::ReducingBalance => 3,
++        InterestMethod::AddOn => 4,
++        InterestMethod::DiscountedUpfront => 5,
++    }
++}
++
++fn emi_error_code(error: &EmiServiceError) -> ErrorCode {
++    match error {
++        EmiServiceError::InvalidInput | EmiServiceError::ResponseTooLarge => {
++            ErrorCode::InvalidRequest
++        }
++        EmiServiceError::NotFoundOrStale => ErrorCode::Conflict,
++        EmiServiceError::Calculation(_) => ErrorCode::InvalidRequest,
++        EmiServiceError::Database | EmiServiceError::InvalidStoredRecord => ErrorCode::Internal,
++    }
++}
++
+ enum BudgetOperation {
+     List,
+     Create(NewBudget),
+@@ -908,3 +1033,50 @@ mod sync_identity_mapping_tests {
+         assert_eq!(mapped.revision, 2);
+     }
+ }
++
++
++#[cfg(test)]
++mod emi_account_mapping_tests {
++    use super::map_emi_account_record;
++    use kinetib_app::emi::{
++        EmiAccountView, InterestMethod, LoanKind, LoanTerms, RateBehavior, RateBenchmark,
++    };
++    use uuid::Uuid;
++
++    #[test]
++    fn profile_scoped_account_maps_into_valid_typed_ipc_record() {
++        let account = EmiAccountView {
++            id: 42,
++            sync_id: Uuid::from_u128(0x1234),
++            revision: 3,
++            schedule_revision: 2,
++            terms: LoanTerms {
++                loan_kind: LoanKind::Personal,
++                currency_code: *b"INR",
++                minor_unit_exponent: 2,
++                principal_minor: 2_500_000,
++                annual_rate_bps: 1_250,
++                apr_bps: None,
++                rate_behavior: RateBehavior::Fixed,
++                benchmark: RateBenchmark::None,
++                interest_method: InterestMethod::ReducingBalance,
++                compounds_per_year: 12,
++                tenure_months: 120,
++                upfront_fee_minor: 0,
++                monthly_fee_minor: 0,
++                first_due_epoch_day: 20_000,
++            },
++            is_active: true,
++        };
++
++        let mapped = map_emi_account_record(account);
++        assert!(mapped.is_well_formed());
++        assert_eq!(mapped.id, 42);
++        assert_eq!(mapped.sync_id, Uuid::from_u128(0x1234));
++        assert_eq!(mapped.revision, 3);
++        assert_eq!(mapped.schedule_revision, 2);
++        assert_eq!(mapped.loan_kind, 1);
++        assert_eq!(mapped.currency_code, *b"INR");
++        assert_eq!(mapped.interest_method, 3);
++    }
++}
+diff --git a/kinetib_kernel/src/ipc/embedded.rs b/kinetib_kernel/src/ipc/embedded.rs
+new file mode 100644
+index 0000000..939fe20
+--- /dev/null
++++ b/kinetib_kernel/src/ipc/embedded.rs
+@@ -0,0 +1,19 @@
++//! In-process transport endpoint for app-hosted kernels (Android/iOS).
++//!
++//! The returned stream is bounded and uses the same frame codec and dispatcher
++//! as the desktop transports. The mobile app owns `KernelState` lifecycle.
++
++use crate::observability::metrics::Metrics;
++use crate::state::KernelState;
++use std::sync::Arc;
++use tokio::io::DuplexStream;
++
++/// Spawn one kernel-side IPC worker and return the UI/client-side stream.
++/// Call from an active Tokio runtime. The 64 KiB channel is backpressured; it
++/// does not grow in response to a peer's declared frame length.
++pub fn connect(
++    state: Arc<KernelState>,
++    metrics: Arc<Metrics>,
++) -> DuplexStream {
++    super::connection::spawn_in_process_channel(state, metrics)
++}
+diff --git a/kinetib_kernel/src/ipc/mod.rs b/kinetib_kernel/src/ipc/mod.rs
+index 6904ad5..73b9b7c 100644
+--- a/kinetib_kernel/src/ipc/mod.rs
++++ b/kinetib_kernel/src/ipc/mod.rs
+@@ -1,6 +1,12 @@
+-//! Local IPC transport and request dispatch.
++//! Shared kernel request processing and platform-specific IPC transports.
+ 
+ pub mod connection;
+ pub mod dispatch;
++pub mod embedded;
+ pub mod framing;
++#[cfg(unix)]
+ pub mod listener;
++#[cfg(windows)]
++pub mod windows_listener;
++#[cfg(not(any(target_os = "android", target_os = "ios")))]
++pub mod websocket;
+diff --git a/kinetib_kernel/src/ipc/websocket.rs b/kinetib_kernel/src/ipc/websocket.rs
+new file mode 100644
+index 0000000..6eeb478
+--- /dev/null
++++ b/kinetib_kernel/src/ipc/websocket.rs
+@@ -0,0 +1,210 @@
++//! TLS-only WebSocket backup gateway.
++//!
++//! This listener performs TLS before the WebSocket upgrade, accepts only the
++//! fixed IPC path, validates browser Origin headers against an explicit allow
++//! list, accepts binary frames only, and shares the kernel request processor.
++//! It must be configured only for CloudSync fallback; LocalOnly never uses it.
++
++use crate::ipc::connection::{process_payload, ConnectionError};
++use crate::observability::metrics::Metrics;
++use crate::state::KernelState;
++use futures_util::{SinkExt, StreamExt};
++use std::collections::HashSet;
++use std::io;
++use std::sync::Arc;
++use std::time::Duration;
++use thiserror::Error;
++use tokio::net::TcpListener;
++use tokio::sync::{watch, Semaphore};
++use tokio::task::JoinSet;
++use tokio::time::timeout;
++use tokio_rustls::TlsAcceptor;
++use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
++use tokio_tungstenite::tungstenite::http::header::ORIGIN;
++use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
++use tokio_tungstenite::tungstenite::Message;
++use tokio_tungstenite::{accept_hdr_async_with_config, WebSocketStream};
++use zeroize::Zeroizing;
++
++const GATEWAY_PATH: &str = "/ws/kinetib-ipc";
++const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
++
++#[derive(Debug, Error)]
++pub enum WebSocketGatewayError {
++    #[error("WebSocket gateway listener failed")]
++    Io(#[from] io::Error),
++    #[error("WebSocket TLS handshake failed")]
++    Tls,
++    #[error("WebSocket handshake timed out")]
++    HandshakeTimeout,
++    #[error("WebSocket handshake failed")]
++    Handshake(#[from] tokio_tungstenite::tungstenite::Error),
++    #[error("WebSocket IPC connection failed")]
++    Connection(#[from] ConnectionError),
++}
++
++fn reject_handshake() -> Response {
++    Response::builder()
++        .status(403)
++        .body(Some("forbidden".to_owned()))
++        .unwrap_or_else(|_| Response::new(None))
++}
++
++fn websocket_config() -> WebSocketConfig {
++    WebSocketConfig {
++        max_message_size: Some(kinetib_ipc_protocol::MAX_PAYLOAD_BYTES),
++        max_frame_size: Some(kinetib_ipc_protocol::MAX_PAYLOAD_BYTES),
++        ..WebSocketConfig::default()
++    }
++}
++
++async fn serve_one<S>(
++    socket: S,
++    tls_acceptor: TlsAcceptor,
++    allowed_origins: Arc<HashSet<String>>,
++    state: Arc<KernelState>,
++    metrics: Arc<Metrics>,
++) -> Result<(), WebSocketGatewayError>
++where
++    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
++{
++    let tls = timeout(HANDSHAKE_TIMEOUT, tls_acceptor.accept(socket))
++        .await
++        .map_err(|_| WebSocketGatewayError::Tls)?
++        .map_err(|_| WebSocketGatewayError::Tls)?;
++
++    let websocket = timeout(
++        HANDSHAKE_TIMEOUT,
++        accept_hdr_async_with_config(
++            tls,
++            move |request: &Request, response: Response| {
++                if request.uri().path() != GATEWAY_PATH {
++                    return Err(reject_handshake());
++                }
++                if let Some(origin) = request.headers().get(ORIGIN) {
++                    let origin = origin.to_str().unwrap_or_default();
++                    if !allowed_origins.contains(origin) {
++                        return Err(reject_handshake());
++                    }
++                }
++                Ok(response)
++            },
++            Some(websocket_config()),
++        ),
++    )
++    .await
++    .map_err(|_| WebSocketGatewayError::HandshakeTimeout)??;
++
++    serve_websocket_connection(websocket, state, metrics).await?;
++    Ok(())
++}
++
++async fn serve_websocket_connection<S>(
++    mut websocket: WebSocketStream<S>,
++    state: Arc<KernelState>,
++    metrics: Arc<Metrics>,
++) -> Result<(), ConnectionError>
++where
++    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
++{
++    loop {
++        let next = timeout(Duration::from_secs(30), websocket.next())
++            .await
++            .map_err(|_| ConnectionError::Timeout)?;
++        let Some(message) = next else {
++            return Ok(());
++        };
++        match message? {
++            Message::Binary(bytes) => {
++                if bytes.len() > kinetib_ipc_protocol::MAX_REQUEST_PAYLOAD_BYTES {
++                    metrics.frame_rejected();
++                    return Err(ConnectionError::InvalidWebSocketMessage);
++                }
++                let payload = bytes.to_vec();
++                let Some(encoded) = process_payload(payload, &state, &metrics).await? else {
++                    return Ok(());
++                };
++                let response = Zeroizing::new(encoded.as_slice().to_vec());
++                websocket
++                    .send(Message::Binary(response.as_slice().to_vec().into()))
++                    .await?;
++                metrics.response_sent();
++            }
++            Message::Ping(payload) => {
++                websocket.send(Message::Pong(payload)).await?;
++            }
++            Message::Pong(_) => {}
++            Message::Close(_) => return Ok(()),
++            // Text, raw frame and any future unsupported message kind are denied.
++            _ => {
++                metrics.frame_rejected();
++                return Err(ConnectionError::InvalidWebSocketMessage);
++            }
++        }
++    }
++}
++
++/// Run the WSS gateway. The supplied TLS acceptor must contain the production
++/// certificate/key policy; this API never accepts plaintext `ws://` TCP.
++/// Native clients may omit Origin, while browsers must match `allowed_origins`.
++pub async fn run(
++    listener: TcpListener,
++    tls_acceptor: TlsAcceptor,
++    allowed_origins: Arc<HashSet<String>>,
++    state: Arc<KernelState>,
++    mut shutdown: watch::Receiver<bool>,
++    max_connections: usize,
++    metrics: Arc<Metrics>,
++) -> Result<(), WebSocketGatewayError> {
++    let permits = Arc::new(Semaphore::new(max_connections.clamp(1, 256)));
++    let mut connections = JoinSet::new();
++
++    loop {
++        tokio::select! {
++            changed = shutdown.changed() => {
++                if changed.is_err() || *shutdown.borrow() {
++                    break;
++                }
++            }
++            joined = connections.join_next(), if !connections.is_empty() => {
++                if let Some(Err(error)) = joined {
++                    tracing::debug!(error = %error, "WebSocket IPC task failed");
++                }
++            }
++            accepted = listener.accept() => {
++                let (socket, _peer) = accepted?;
++                let permit = match Arc::clone(&permits).try_acquire_owned() {
++                    Ok(permit) => permit,
++                    Err(_) => {
++                        tracing::warn!("WebSocket IPC connection limit reached");
++                        continue;
++                    }
++                };
++                metrics.connection_accepted();
++                let tls_acceptor = tls_acceptor.clone();
++                let allowed_origins = Arc::clone(&allowed_origins);
++                let state = Arc::clone(&state);
++                let metrics = Arc::clone(&metrics);
++                connections.spawn(async move {
++                    let _permit = permit;
++                    if let Err(error) = serve_one(
++                        socket,
++                        tls_acceptor,
++                        allowed_origins,
++                        state,
++                        metrics,
++                    ).await {
++                        tracing::debug!(error = %error, "WebSocket IPC connection closed");
++                    }
++                });
++            }
++        }
++    }
++
++    let drain = async { while connections.join_next().await.is_some() {} };
++    if timeout(Duration::from_secs(5), drain).await.is_err() {
++        connections.abort_all();
++        while connections.join_next().await.is_some() {}
++    }
++    Ok(())
++}
+diff --git a/kinetib_kernel/src/ipc/windows_listener.rs b/kinetib_kernel/src/ipc/windows_listener.rs
+new file mode 100644
+index 0000000..fd308a3
+--- /dev/null
++++ b/kinetib_kernel/src/ipc/windows_listener.rs
+@@ -0,0 +1,93 @@
++//! Windows named-pipe server with bounded concurrent client connections.
++//!
++//! Remote clients are explicitly rejected. The pipe inherits the launching
++//! process token's default DACL, so the kernel must run under the signed-in
++//! user's account (not a broadly privileged shared service account).
++
++use crate::ipc::connection::serve_connection;
++use crate::observability::metrics::Metrics;
++use crate::state::KernelState;
++use std::io;
++use std::sync::Arc;
++use std::time::Duration;
++use thiserror::Error;
++use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
++use tokio::sync::{watch, Semaphore};
++use tokio::task::JoinSet;
++use tokio::time::timeout;
++
++#[derive(Debug, Error)]
++pub enum NamedPipeListenerError {
++    #[error("unable to create or accept the Kinetib named pipe")]
++    Io(#[from] io::Error),
++}
++
++fn create_pipe(name: &str, first_instance: bool, max_instances: usize) -> io::Result<NamedPipeServer> {
++    let mut options = ServerOptions::new();
++    options
++        .reject_remote_clients(true)
++        .max_instances(max_instances.clamp(2, 254));
++    if first_instance {
++        options.first_pipe_instance(true);
++    }
++    options.create(name)
++}
++
++pub async fn run(
++    pipe_name: &str,
++    state: Arc<KernelState>,
++    mut shutdown: watch::Receiver<bool>,
++    max_connections: usize,
++    metrics: Arc<Metrics>,
++) -> Result<(), NamedPipeListenerError> {
++    let max_connections = max_connections.clamp(1, 253);
++    let pipe_instances = max_connections + 1;
++    let permits = Arc::new(Semaphore::new(max_connections));
++    let mut connections = JoinSet::new();
++    let mut server = create_pipe(pipe_name, true, pipe_instances)?;
++
++    loop {
++        tokio::select! {
++            changed = shutdown.changed() => {
++                if changed.is_err() || *shutdown.borrow() {
++                    break;
++                }
++            }
++            joined = connections.join_next(), if !connections.is_empty() => {
++                if let Some(Err(error)) = joined {
++                    tracing::debug!(error = %error, "named-pipe IPC task failed");
++                }
++            }
++            connected = server.connect() => {
++                connected?;
++                let accepted = server;
++                server = create_pipe(pipe_name, false, pipe_instances)?;
++
++                let permit = match Arc::clone(&permits).try_acquire_owned() {
++                    Ok(permit) => permit,
++                    Err(_) => {
++                        tracing::warn!("named-pipe IPC connection limit reached");
++                        drop(accepted);
++                        continue;
++                    }
++                };
++                metrics.connection_accepted();
++                let state = Arc::clone(&state);
++                let metrics = Arc::clone(&metrics);
++                connections.spawn(async move {
++                    let _permit = permit;
++                    if let Err(error) = serve_connection(accepted, state, metrics).await {
++                        tracing::debug!(error = %error, "named-pipe IPC connection closed");
++                    }
++                });
++            }
++        }
++    }
++
++    let drain = async { while connections.join_next().await.is_some() {} };
++    if timeout(Duration::from_secs(5), drain).await.is_err() {
++        connections.abort_all();
++        while connections.join_next().await.is_some() {}
++    }
++    Ok(())
++}
+diff --git a/kinetib_ui/src/backend/mod.rs b/kinetib_ui/src/backend/mod.rs
+index e64c1af..dd6021a 100644
+--- a/kinetib_ui/src/backend/mod.rs
++++ b/kinetib_ui/src/backend/mod.rs
+@@ -24,6 +24,7 @@ pub(crate) enum Operation {
+     DeleteTransaction,
+     GetTransactionReceipt,
+     ListBudgets,
++    ListEmiAccounts,
+     CreateBudget,
+     UpdateBudget,
+     DeleteBudget,
+@@ -41,6 +42,7 @@ pub(crate) enum BackendError {
+     Busy,
+     Unavailable,
+     TimedOut,
++    LocalTransportDenied,
+     OutcomeUnknown,
+     IncompatibleProtocol,
+     InvalidIpcResponse,
+@@ -97,6 +99,7 @@ pub(crate) fn map_client_error(error: ClientError, operation: Operation) -> Back
+     eprintln!("[KINETIB IPC DIAGNOSTIC] operation={operation:?}, error={error:?}");
+     match error {
+         ClientError::ConnectTimeout | ClientError::ConnectFailed => BackendError::Unavailable,
++        ClientError::TransportAccessDenied => BackendError::LocalTransportDenied,
+ 
+         ClientError::RequestTimeout => BackendError::TimedOut,
+ 
+@@ -142,6 +145,7 @@ pub(crate) fn map_client_error(error: ClientError, operation: Operation) -> Back
+             | Operation::DeleteTransaction
+             | Operation::GetTransactionReceipt
+             | Operation::ListBudgets
++            | Operation::ListEmiAccounts
+             | Operation::CreateBudget
+             | Operation::UpdateBudget
+             | Operation::DeleteBudget
+diff --git a/kinetib_ui/src/controller/emi.rs b/kinetib_ui/src/controller/emi.rs
+index 2653ad6..60fb32d 100644
+--- a/kinetib_ui/src/controller/emi.rs
++++ b/kinetib_ui/src/controller/emi.rs
+@@ -1,8 +1,8 @@
+ //! EMI presentation callbacks.
+ //!
+-//! The screen is deliberately staged ahead of the EMI IPC commands. These
+-//! handlers never fake a successful write: they clearly report that the next
+-//! kernel/client integration gate is not connected yet.
++//! Typed EMI account-list IPC v9 exists in the protocol, client and kernel.
++//! This preview controller remains intentionally read-only until the complete
++//! platform UiBackend adapter is wired to `IpcClient::list_emi_accounts`.
+ 
+ use crate::MainWindow;
+ use slint::ComponentHandle;
+@@ -15,7 +15,7 @@ pub(crate) fn attach_emi_preview(window: &MainWindow) {
+         move || {
+             if let Some(ui) = weak.upgrade() {
+                 ui.set_emi_status_text(
+-                    "EMI screen is ready. Typed account-list IPC is the next integration gate."
++                    "Typed EMI account-list IPC v9 is available. UI backend refresh wiring is the remaining integration step."
+                         .into(),
+                 );
+             }
+diff --git a/kinetib_ui/src/emi_models.rs b/kinetib_ui/src/emi_models.rs
+index ad8921a..9c8a3b3 100644
+--- a/kinetib_ui/src/emi_models.rs
++++ b/kinetib_ui/src/emi_models.rs
+@@ -22,3 +22,100 @@ pub fn installment_model(rows: Vec<EmiInstallmentRow>) -> ModelRc<EmiInstallment
+ pub fn payment_source_model(rows: Vec<EmiPaymentSourceRow>) -> ModelRc<EmiPaymentSourceRow> {
+     Rc::new(VecModel::from(rows)).into()
+ }
++
++/// Convert a validated IPC account page into UI-owned presentation rows.
++/// Installment and outstanding values remain placeholders because the account
++/// list contract deliberately does not claim to include installment data.
++pub fn account_rows_from_page(
++    page: kinetib_ipc_protocol::EmiAccountPage,
++) -> Result<Vec<EmiAccountRow>, &'static str> {
++    if !page.is_well_formed() {
++        return Err("EMI account page failed protocol validation");
++    }
++    page.items
++        .into_iter()
++        .map(|account| {
++            let currency = std::str::from_utf8(&account.currency_code)
++                .map_err(|_| "EMI currency code is not valid ASCII")?
++                .to_owned();
++            let loan_kind = loan_kind_label(account.loan_kind);
++            EmiAccountRow {
++                account_id: account.id.to_string().into(),
++                display_name: format!("{loan_kind} #{}", account.id).into(),
++                loan_kind: loan_kind.into(),
++                currency_code: currency.clone().into(),
++                principal_text: format_minor_amount(
++                    account.principal_minor,
++                    account.minor_unit_exponent,
++                    &currency,
++                )
++                .into(),
++                installment_text: "Not loaded".into(),
++                outstanding_text: "Not loaded".into(),
++                rate_text: format_rate_bps(account.annual_rate_bps).into(),
++                tenure_text: format!("{} months", account.tenure_months).into(),
++                revision_text: account.revision.to_string().into(),
++                schedule_revision_text: account.schedule_revision.to_string().into(),
++                active: account.is_active,
++            }
++        })
++        .collect()
++}
++
++/// Move a validated IPC account page directly into one Slint model.
++pub fn account_model_from_page(
++    page: kinetib_ipc_protocol::EmiAccountPage,
++) -> Result<ModelRc<EmiAccountRow>, &'static str> {
++    account_rows_from_page(page).map(account_model)
++}
++
++fn loan_kind_label(code: u8) -> &'static str {
++    match code {
++        1 => "Personal loan",
++        2 => "Home loan",
++        3 => "Vehicle loan",
++        4 => "Education loan",
++        5 => "Business loan",
++        6 => "Medical loan",
++        255 => "Other loan",
++        _ => "Unknown loan",
++    }
++}
++
++fn format_minor_amount(amount_minor: i64, exponent: u8, currency: &str) -> String {
++    let scale = 10_i64.pow(u32::from(exponent));
++    let major = amount_minor / scale;
++    let fraction = amount_minor % scale;
++    if exponent == 0 {
++        format!("{currency} {major}")
++    } else {
++        format!(
++            "{currency} {major}.{:0width$}",
++            fraction,
++            width = usize::from(exponent),
++        )
++    }
++}
++
++fn format_rate_bps(rate_bps: u32) -> String {
++    format!("{}.{:02}% p.a.", rate_bps / 100, rate_bps % 100)
++}
++
++#[cfg(test)]
++mod account_row_tests {
++    use super::{format_minor_amount, format_rate_bps, loan_kind_label};
++
++    #[test]
++    fn formats_minor_units_without_floating_point() {
++        assert_eq!(format_minor_amount(12_345, 2, "INR"), "INR 123.45");
++        assert_eq!(format_minor_amount(12_345, 0, "JPY"), "JPY 12345");
++        assert_eq!(format_minor_amount(12_345, 3, "KWD"), "KWD 12.345");
++    }
++
++    #[test]
++    fn formats_rate_and_loan_kind_from_stable_codes() {
++        assert_eq!(format_rate_bps(1_250), "12.50% p.a.");
++        assert_eq!(loan_kind_label(1), "Personal loan");
++        assert_eq!(loan_kind_label(255), "Other loan");
++    }
++}
