@@ -9,6 +9,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context, Result};
+use tracing::warn;
 
 use crate::dataset::DataSplit;
 use crate::features::{FeatureSets, FeatureVector, FEATURE_DIMENSION};
@@ -31,6 +32,8 @@ pub struct ValidationReport {
 pub struct LanguageValidationReport {
     pub language: String,
     pub backend: String,
+    pub selected_seed_index: usize,
+    pub lbg_splits: usize,
     pub training_samples: u64,
     pub validation_frames: u64,
     pub cluster_count: usize,
@@ -170,10 +173,10 @@ fn validate_bundle(features: &FeatureSets, codebooks: &CodebookSet) -> Result<()
         );
 
         ensure!(
-           codebooks.normalization.inv_std[dimension].is_finite()
-               && codebooks.normalization.inv_std[dimension] > 0.0,
-           "normalization inverse standard deviation must be finite and positive at dimension {dimension}"
-       );
+            codebooks.normalization.inv_std[dimension].is_finite()
+                && codebooks.normalization.inv_std[dimension] > 0.0,
+            "normalization inverse standard deviation must be finite and positive at dimension {dimension}"
+        );
     }
 
     ensure!(
@@ -224,6 +227,17 @@ fn validate_codebook(codebook: &Codebook, expected_dimensions: usize) -> Result<
         codebook.inertia.is_finite() && codebook.inertia >= 0.0,
         "training inertia must be finite and non-negative"
     );
+
+    if codebook.inertia == 0.0 && codebook.training_samples > codebook.centroids.len() as u64 {
+        warn!(
+            language = %codebook.language,
+            training_samples = codebook.training_samples,
+            clusters = codebook.centroids.len(),
+            iterations = codebook.iterations,
+            lbg_splits = codebook.lbg_splits,
+            "training inertia is exactly 0.0 despite having more training samples than clusters; inspect K-means / GPU assignment distances"
+        );
+    }
 
     for (centroid_index, centroid) in codebook.centroids.iter().enumerate() {
         ensure!(
@@ -291,6 +305,15 @@ fn validate_language(
 
     let empty_validation_clusters = cluster_occupancy.len() - occupied_validation_clusters;
 
+    if empty_validation_clusters > 0 {
+        warn!(
+            language = %codebook.language,
+            empty_validation_clusters,
+            total_clusters = codebook.centroids.len(),
+            "held-out validation split left some codebook centroids unoccupied"
+        );
+    }
+
     let validation_mean_squared_error = validation_squared_error / validation_frames as f64;
 
     // Root mean squared error per feature dimension.
@@ -300,6 +323,8 @@ fn validate_language(
     Ok(LanguageValidationReport {
         language: codebook.language.as_str().to_owned(),
         backend: codebook.backend.as_str().to_owned(),
+        selected_seed_index: codebook.selected_seed_index,
+        lbg_splits: codebook.lbg_splits,
         training_samples: codebook.training_samples,
         validation_frames,
         cluster_count: codebook.centroids.len(),
@@ -366,20 +391,22 @@ fn write_report_file(report: &ValidationReport, path: &Path) -> Result<()> {
     writeln!(writer, "## Results")?;
     writeln!(writer)?;
     writeln!(
-       writer,
-       "| Language | Backend | Train frames | Validation frames | Clusters | Occupied (validation) | Empty (validation) | Converged | Iterations | Training inertia | Validation MSE | Validation RMSE/dimension | Max validation squared distance |"
-   )?;
+        writer,
+        "| Language | Backend | Seed idx | LBG splits | Train frames | Validation frames | Clusters | Occupied (validation) | Empty (validation) | Converged | Iterations | Training inertia | Validation SSE | Validation MSE | Validation RMSE/dimension | Max validation squared distance |"
+    )?;
     writeln!(
         writer,
-        "|---|---|---:|---:|---:|---:|---:|:---:|---:|---:|---:|---:|---:|"
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|:---:|---:|---:|---:|---:|---:|---:|"
     )?;
 
     for item in &report.language_reports {
         writeln!(
             writer,
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {:.8e} | {:.8e} | {:.8e} | {:.8e} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {:.8e} | {:.8e} | {:.8e} | {:.8e} | {:.8e} |",
             item.language,
             item.backend,
+            item.selected_seed_index,
+            item.lbg_splits,
             item.training_samples,
             item.validation_frames,
             item.cluster_count,
@@ -388,6 +415,7 @@ fn write_report_file(report: &ValidationReport, path: &Path) -> Result<()> {
             item.converged,
             item.iterations,
             item.training_inertia,
+            item.validation_squared_error,
             item.validation_mean_squared_error,
             item.validation_rmse_per_dimension,
             item.maximum_validation_squared_distance,
@@ -395,14 +423,49 @@ fn write_report_file(report: &ValidationReport, path: &Path) -> Result<()> {
     }
 
     writeln!(writer)?;
+    writeln!(writer, "## Diagnostics")?;
+    writeln!(writer)?;
+    for item in &report.language_reports {
+        if item.training_inertia == 0.0 && item.training_samples > item.cluster_count as u64 {
+            writeln!(
+                writer,
+                "- **{}**: `Training inertia` is `0.00000000e0` across {} training samples and {} clusters (`iterations = {}`, `lbg_splits = {}`); verify assignment distance calculation and early-stop conditions.",
+                item.language,
+                item.training_samples,
+                item.cluster_count,
+                item.iterations,
+                item.lbg_splits,
+            )?;
+        }
+        if !item.converged {
+            writeln!(
+                writer,
+                "- **{}**: K-means did not reach convergence within {} iterations (`lbg_splits = {}`).",
+                item.language,
+                item.iterations,
+                item.lbg_splits,
+            )?;
+        }
+        if item.empty_validation_clusters > 0 {
+            writeln!(
+                writer,
+                "- **{}**: {} of {} centroids had zero assignments on the validation split.",
+                item.language,
+                item.empty_validation_clusters,
+                item.cluster_count,
+            )?;
+        }
+    }
+
+    writeln!(writer)?;
     writeln!(
-       writer,
-       "Note: training inertia is measured on the training split. Validation MSE is the mean nearest-centroid squared distance per validation frame. RMSE/dimension is the square root of MSE divided by feature dimensionality."
-   )?;
+        writer,
+        "Note: training inertia is measured on the training split. Validation SSE is total validation squared error, and Validation MSE is the mean nearest-centroid squared distance per validation frame. RMSE/dimension is the square root of MSE divided by feature dimensionality."
+    )?;
     writeln!(
-       writer,
-       "Note: an empty validation cluster means no held-out validation frame selected that centroid; it does not, by itself, prove the centroid is dead on the training distribution."
-   )?;
+        writer,
+        "Note: an empty validation cluster means no held-out validation frame selected that centroid; it does not, by itself, prove the centroid is dead on the training distribution."
+    )?;
 
     writer
         .flush()

@@ -15,6 +15,15 @@ mod raw {
     include!(concat!(env!("OUT_DIR"), "/fin_voice_bindings.rs"));
 }
 
+const _: () = {
+    assert!(core::mem::size_of::<raw::FinVoiceFfiAbiInfo>() > 0);
+    assert!(core::mem::align_of::<raw::FinVoiceFfiAbiInfo>() >= 4);
+    assert!(
+        core::mem::size_of_val(&crate::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FORMAT_VERSION)
+            == 4
+    );
+};
+
 // Preserve existing internal paths such as `crate::ffi::FinVoicePipeline`,
 // but do not expose generated raw declarations as a public API.
 pub(crate) use raw::*;

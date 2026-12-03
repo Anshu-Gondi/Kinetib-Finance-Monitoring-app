@@ -44,7 +44,7 @@ extern "C" __global__ void assign_nearest_centroid(
     const unsigned long long sample =
         (unsigned long long)blockIdx.x * (unsigned long long)blockDim.x +
         (unsigned long long)threadIdx.x;
-    if (sample >= sample_count) return;
+    if (sample >= sample_count || cluster_count == 0U) return;
 
     const float* x = points + sample * 32ULL;
     float best_distance = __int_as_float(0x7f800000);
@@ -100,15 +100,19 @@ pub struct CudaDataset {
 
 impl CudaKMeans {
     pub fn new() -> Result<Self> {
-        let context = CudaContext::new(0).context("opening CUDA device 0 failed")?;
-        let ptx = compile_ptx(ASSIGNMENT_KERNEL)
-            .context("NVRTC could not compile the K-means assignment kernel")?;
+        let context = CudaContext::new(0)
+            .map_err(|err| anyhow::anyhow!("opening CUDA device 0 failed: {err:?}"))?;
+        let ptx = compile_ptx(ASSIGNMENT_KERNEL).map_err(|err| {
+            anyhow::anyhow!("NVRTC could not compile the K-means assignment kernel: {err:?}")
+        })?;
         let module = context
             .load_module(ptx)
-            .context("loading K-means PTX module failed")?;
+            .map_err(|err| anyhow::anyhow!("loading K-means PTX module failed: {err:?}"))?;
         let assign_kernel = module
             .load_function("assign_nearest_centroid")
-            .context("loading CUDA nearest-centroid kernel failed")?;
+            .map_err(|err| {
+                anyhow::anyhow!("loading CUDA nearest-centroid kernel failed: {err:?}")
+            })?;
         let stream = context.default_stream();
         Ok(Self {
             context,
@@ -292,8 +296,16 @@ impl CudaKMeans {
         centroids: &[FeatureVector],
     ) -> Result<(&'a [u32], &'a [f32])> {
         ensure!(
+            dataset.sample_count > 0,
+            "CUDA assignment dataset cannot be empty"
+        );
+        ensure!(
             centroids.len() == dataset.cluster_count,
             "CUDA centroid count changed during training"
+        );
+        ensure!(
+            centroids.iter().flatten().all(|value| value.is_finite()),
+            "CUDA centroid buffer contains non-finite values"
         );
 
         {
@@ -341,10 +353,10 @@ impl CudaKMeans {
         self.stream
             .memcpy_dtoh(&dataset.distances_device, &mut dataset.host_distances)
             .context("copying CUDA distances to pinned host memory failed")?;
+        self.stream
+            .synchronize()
+            .context("synchronizing CUDA stream after assignment pass failed")?;
 
-        // PinnedHostSlice::as_slice synchronizes with the transfer event, so these
-        // references are valid for CPU reduction. The buffers remain owned by the
-        // dataset and are reused on the next iteration.
         let labels = dataset
             .host_labels
             .as_slice()

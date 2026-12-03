@@ -72,6 +72,9 @@ const MAX_CHANGED_ASSIGNMENT_RATIO: f64 = 1.0e-3;
 /// Require the stopping criteria to hold over multiple consecutive iterations.
 const REQUIRED_STABLE_ITERATIONS: usize = 3;
 
+const DEFAULT_NUM_SEEDS: usize = 4;
+const DEFAULT_MAX_LBG_SPLITS: usize = 8;
+
 const REQUIRED_LANGUAGES: [LanguageId; 3] = [LanguageId::En, LanguageId::Fr, LanguageId::Hi];
 
 /// Parameters supplied by `main.rs`. This keeps the current CLI contract intact.
@@ -83,6 +86,24 @@ pub struct KMeansConfig {
     pub seed: u64,
     /// 0 means use Rayon's configured/default pool size.
     pub workers: usize,
+    /// Number of deterministic multi-seed runs per language (best-of-N).
+    pub num_seeds: usize,
+    /// Maximum LBG high-error cluster splits per seed run.
+    pub max_lbg_splits: usize,
+}
+
+impl Default for KMeansConfig {
+    fn default() -> Self {
+        Self {
+            dimensions: FEATURE_DIMENSION,
+            clusters: 128,
+            max_iterations: 500,
+            seed: 0xF1_0C_A11,
+            workers: 0,
+            num_seeds: DEFAULT_NUM_SEEDS,
+            max_lbg_splits: DEFAULT_MAX_LBG_SPLITS,
+        }
+    }
 }
 
 /// Which implementation trained a codebook. Kept in the artifact metadata so
@@ -122,6 +143,8 @@ pub struct Codebook {
     /// final centroids are produced. It is not a validation/test metric.
     pub inertia: f64,
     pub backend: ComputeBackend,
+    pub selected_seed_index: usize,
+    pub lbg_splits: usize,
 }
 
 /// Complete codebook artifact bundle, including the normalization needed to
@@ -209,6 +232,7 @@ fn validate_training_input(features: &FeatureSets, config: &KMeansConfig) -> Res
         config.max_iterations > 0,
         "max_iterations must be greater than zero"
     );
+    ensure!(config.num_seeds >= 1, "num_seeds must be at least 1");
     ensure!(
         features.normalization.is_some(),
         "feature sets must be normalized before codebook training"
@@ -253,8 +277,6 @@ fn train_codebooks_inner(features: &FeatureSets, config: &KMeansConfig) -> Resul
     let mut codebooks = Vec::with_capacity(REQUIRED_LANGUAGES.len());
 
     for language in REQUIRED_LANGUAGES {
-        // Only training-split frames enter clustering. Retain references into the
-        // feature store rather than flattening/copying the full FP32 matrix.
         let points: Vec<&FeatureVector> = features
             .clips_for_split(DataSplit::Train)
             .filter(|clip| clip.language == language)
@@ -297,31 +319,60 @@ fn train_codebooks_inner(features: &FeatureSets, config: &KMeansConfig) -> Resul
             }
         }
 
-        let seed = seed_for_language(config.seed, language);
-        let initial_centroids = initialize_centroids(&points, config.clusters, seed)
-            .with_context(|| format!("K-means++ initialization failed for {language}"))?;
+        let base_seed = seed_for_language(config.seed, language);
+        let mut best_codebook: Option<Codebook> = None;
 
-        let codebook = {
-            #[cfg(feature = "cuda")]
-            {
-                if let (Some(engine), Some(dataset)) = (cuda_engine.as_ref(), gpu_dataset) {
-                    let mut assigner = CudaAssigner { engine, dataset };
-                    fit_language(language, &points, config, initial_centroids, &mut assigner)?
-                } else {
+        for seed_idx in 0..config.num_seeds {
+            let candidate_seed = base_seed.wrapping_add(seed_idx as u64);
+            let initial_centroids = initialize_centroids(&points, config.clusters, candidate_seed)
+                .with_context(|| {
+                    format!("K-means++ initialization failed for {language} (seed_idx={seed_idx})")
+                })?;
+
+            let mut candidate = {
+                #[cfg(feature = "cuda")]
+                {
+                    if let (Some(engine), Some(dataset)) =
+                        (cuda_engine.as_ref(), gpu_dataset.as_mut())
+                    {
+                        let mut assigner = CudaAssigner { engine, dataset };
+                        fit_language(language, &points, config, initial_centroids, &mut assigner)?
+                    } else {
+                        let mut assigner = CpuAssigner;
+                        fit_language(language, &points, config, initial_centroids, &mut assigner)?
+                    }
+                }
+                #[cfg(not(feature = "cuda"))]
+                {
                     let mut assigner = CpuAssigner;
                     fit_language(language, &points, config, initial_centroids, &mut assigner)?
                 }
+            };
+            candidate.selected_seed_index = seed_idx;
+
+            let replace = match &best_codebook {
+                None => true,
+                Some(current) => {
+                    if candidate.inertia != current.inertia {
+                        candidate.inertia < current.inertia
+                    } else {
+                        seed_idx < current.selected_seed_index
+                    }
+                }
+            };
+            if replace {
+                best_codebook = Some(candidate);
             }
-            #[cfg(not(feature = "cuda"))]
-            {
-                let mut assigner = CpuAssigner;
-                fit_language(language, &points, config, initial_centroids, &mut assigner)?
-            }
-        };
+        }
+
+        let codebook =
+            best_codebook.ok_or_else(|| anyhow!("no codebook produced for {language}"))?;
 
         info!(
             language = %codebook.language,
             backend = codebook.backend.as_str(),
+            selected_seed_index = codebook.selected_seed_index,
+            lbg_splits = codebook.lbg_splits,
             training_samples = codebook.training_samples,
             clusters = codebook.centroids.len(),
             iterations = codebook.iterations,
@@ -373,20 +424,20 @@ impl AssignmentEngine for CpuAssigner {
 }
 
 #[cfg(feature = "cuda")]
-struct CudaAssigner<'a> {
+struct CudaAssigner<'a, 'd> {
     engine: &'a CudaKMeans,
-    dataset: crate::gpu::cuda_kmeans::CudaDataset,
+    dataset: &'d mut crate::gpu::cuda_kmeans::CudaDataset,
 }
 
 #[cfg(feature = "cuda")]
-impl AssignmentEngine for CudaAssigner<'_> {
+impl AssignmentEngine for CudaAssigner<'_, '_> {
     fn assign(
         &mut self,
         _points: &[&FeatureVector],
         centroids: &[FeatureVector],
         output: &mut AssignmentBuffers,
     ) -> Result<()> {
-        let (labels, distances) = self.engine.assign(&mut self.dataset, centroids)?;
+        let (labels, distances) = self.engine.assign(self.dataset, centroids)?;
         ensure!(
             labels.len() == output.labels.len(),
             "CUDA returned an invalid label count"
@@ -396,8 +447,6 @@ impl AssignmentEngine for CudaAssigner<'_> {
             "CUDA returned an invalid distance count"
         );
 
-        // The device matrix and pinned DMA output buffers are reused. This copy
-        // lands in the same CPU arrays used by the deterministic reduction code.
         output.labels.copy_from_slice(labels);
         output.squared_distances.copy_from_slice(distances);
         Ok(())
@@ -444,6 +493,7 @@ fn fit_language<A: AssignmentEngine>(
     let mut converged = false;
     let mut iterations_run = 0;
     let mut stable_iterations = 0_usize;
+    let mut lbg_splits_applied = 0_usize;
 
     for iteration in 0..config.max_iterations {
         assigner
@@ -458,8 +508,6 @@ fn fit_language<A: AssignmentEngine>(
 
         let inertia = deterministic_inertia(&assignments.squared_distances);
 
-        // If every point lies exactly on an assigned centroid, updating empty
-        // clusters would only spend time ranking identical zero-error points.
         if inertia == 0.0 {
             iterations_run = iteration + 1;
             converged = true;
@@ -473,13 +521,23 @@ fn fit_language<A: AssignmentEngine>(
             .filter(|(new, old)| new != old)
             .count();
 
-        let (next_centroids, max_shift_squared, empty_training_clusters) = update_centroids(
+        let remaining_splits = config.max_lbg_splits.saturating_sub(lbg_splits_applied);
+        let update_out = update_centroids(
             points,
             &assignments.labels,
             &assignments.squared_distances,
             &centroids,
             config.clusters,
+            remaining_splits,
         )?;
+
+        let next_centroids = update_out.centroids;
+        let max_shift_squared = update_out.max_shift_squared;
+        let empty_training_clusters = update_out.empty_training_clusters;
+        let splits_this_iter = update_out.splits_applied;
+        lbg_splits_applied += splits_this_iter;
+
+        let reseeded_or_split = empty_training_clusters > 0 || splits_this_iter > 0;
 
         let relative_improvement = previous_inertia.map(|previous| {
             if previous <= f64::MIN_POSITIVE {
@@ -494,25 +552,30 @@ fn fit_language<A: AssignmentEngine>(
         centroids = next_centroids;
         iterations_run = iteration + 1;
 
-        // A small relative objective change is a convergence signal only when
-        // centroid movement and assignment churn are also within configured bounds.
-        // Negative improvement is not treated as stable; it can indicate numerical
-        // differences between iterations or assignment backends.
-        let objective_stable = relative_improvement
-            .is_some_and(|delta| delta >= 0.0 && delta <= RELATIVE_INERTIA_TOLERANCE);
-
-        let changed_assignment_ratio = changed_assignments as f64 / points.len() as f64;
-        let centers_stable = max_shift_squared <= CENTROID_SHIFT_SQUARED_TOLERANCE;
-        let assignment_behavior_stable = changed_assignments == 0
-            || (objective_stable && changed_assignment_ratio <= MAX_CHANGED_ASSIGNMENT_RATIO);
-
-        // Require approximate convergence conditions to hold for several
-        // consecutive iterations. This helps prevent a single transient low-shift
-        // iteration (for example, after an empty-cluster reseed) from stopping training.
-        if centers_stable && assignment_behavior_stable {
-            stable_iterations += 1;
-        } else {
+        // Guardrail: any cluster reseed or LBG split invalidates prior stability
+        // and blocks convergence on transient post-split steps.
+        if reseeded_or_split {
             stable_iterations = 0;
+            converged = false;
+        } else {
+            let objective_stable = relative_improvement
+                .is_some_and(|delta| delta >= 0.0 && delta <= RELATIVE_INERTIA_TOLERANCE);
+
+            let changed_assignment_ratio = changed_assignments as f64 / points.len() as f64;
+            let centers_stable = max_shift_squared <= CENTROID_SHIFT_SQUARED_TOLERANCE;
+            let assignment_behavior_stable = changed_assignments == 0
+                || (objective_stable && changed_assignment_ratio <= MAX_CHANGED_ASSIGNMENT_RATIO);
+
+            if centers_stable && assignment_behavior_stable {
+                stable_iterations += 1;
+            } else {
+                stable_iterations = 0;
+            }
+
+            if stable_iterations >= REQUIRED_STABLE_ITERATIONS {
+                converged = true;
+                break;
+            }
         }
 
         info!(
@@ -521,26 +584,17 @@ fn fit_language<A: AssignmentEngine>(
             inertia,
             relative_improvement = ?relative_improvement,
             changed_assignments,
-            changed_assignment_ratio,
+            changed_assignment_ratio = changed_assignments as f64 / points.len() as f64,
             empty_training_clusters,
+            splits_this_iter,
+            lbg_splits_applied,
             max_centroid_shift = max_shift_squared.sqrt(),
             centroid_shift_squared = max_shift_squared,
-            objective_stable,
-            centers_stable,
-            assignment_behavior_stable,
             stable_iterations,
             "K-means convergence diagnostics"
         );
-
-        if stable_iterations >= REQUIRED_STABLE_ITERATIONS {
-            converged = true;
-            break;
-        }
     }
 
-    // The final loop body updates the centers after computing the assignments.
-    // Reassign once so the exported inertia exactly describes the returned
-    // centers instead of the previous iteration's centers.
     assigner
         .assign(points, &centroids, &mut assignments)
         .with_context(|| format!("final inertia pass failed for {language}"))?;
@@ -562,6 +616,8 @@ fn fit_language<A: AssignmentEngine>(
         converged,
         inertia: final_inertia,
         backend: assigner.backend(),
+        selected_seed_index: 0,
+        lbg_splits: lbg_splits_applied,
     })
 }
 
@@ -648,13 +704,21 @@ fn deterministic_inertia(distances: &[f32]) -> f64 {
         .sum()
 }
 
+struct CentroidUpdateOutcome {
+    centroids: Vec<FeatureVector>,
+    max_shift_squared: f64,
+    empty_training_clusters: usize,
+    splits_applied: usize,
+}
+
 fn update_centroids(
     points: &[&FeatureVector],
     labels: &[u32],
     distances: &[f32],
     previous_centroids: &[FeatureVector],
     clusters: usize,
-) -> Result<(Vec<FeatureVector>, f64, usize)> {
+    remaining_lbg_splits: usize,
+) -> Result<CentroidUpdateOutcome> {
     ensure!(
         points.len() == labels.len(),
         "centroid update sample/label length mismatch"
@@ -689,15 +753,17 @@ fn update_centroids(
         .map(|range| {
             let mut sums = vec![0.0_f64; clusters * FEATURE_DIMENSION];
             let mut counts = vec![0_u64; clusters];
+            let mut sse = vec![0.0_f64; clusters];
             for index in range {
                 let cluster = labels[index] as usize;
                 counts[cluster] += 1;
+                sse[cluster] += f64::from(distances[index]);
                 let base = cluster * FEATURE_DIMENSION;
                 for dimension in 0..FEATURE_DIMENSION {
                     sums[base + dimension] += f64::from(points[index][dimension]);
                 }
             }
-            PartialCentroids { sums, counts }
+            PartialCentroids { sums, counts, sse }
         })
         .collect();
 
@@ -705,11 +771,15 @@ fn update_centroids(
     // that order so changing work-stealing schedules doesn't alter reduction order.
     let mut sums = vec![0.0_f64; clusters * FEATURE_DIMENSION];
     let mut counts = vec![0_u64; clusters];
+    let mut cluster_sse = vec![0.0_f64; clusters];
     for partial in partials {
         for (target, value) in sums.iter_mut().zip(partial.sums.iter()) {
             *target += value;
         }
         for (target, value) in counts.iter_mut().zip(partial.counts.iter()) {
+            *target += value;
+        }
+        for (target, value) in cluster_sse.iter_mut().zip(partial.sse.iter()) {
             *target += value;
         }
     }
@@ -739,6 +809,42 @@ fn update_centroids(
     // assigned training samples during this update.
     let empty_training_clusters = empty_clusters.len();
 
+    let mut splits_applied = 0_usize;
+
+    // LBG-style high-error cluster splitting: split highest-SSE donor clusters
+    // along their maximum-variance dimension into empty or lowest-SSE slots.
+    let split_budget = remaining_lbg_splits.min(clusters);
+    for _ in 0..split_budget {
+        if empty_clusters.is_empty() && splits_applied > 0 {
+            break;
+        }
+        let Some(donor) = find_highest_error_donor(&cluster_sse, &counts) else {
+            break;
+        };
+        let recipient = if let Some(empty_c) = empty_clusters.pop() {
+            empty_c
+        } else if let Some(low_c) = find_lowest_error_recipient(&cluster_sse, donor) {
+            low_c
+        } else {
+            break;
+        };
+
+        let donor_center = updated[donor];
+        if lbg_split_centroid(
+            points,
+            labels,
+            &donor_center,
+            donor,
+            recipient,
+            &mut updated,
+        ) {
+            splits_applied += 1;
+            counts[recipient] = counts[recipient].max(1);
+        } else {
+            break;
+        }
+    }
+
     if !empty_clusters.is_empty() {
         // Empty clusters are reseeded from distinct high-error samples. A bounded
         // heap avoids sorting all N distances; the common no-empty-cluster path
@@ -767,12 +873,94 @@ fn update_centroids(
         })
         .fold(0.0_f64, f64::max);
 
-    Ok((updated, max_shift_squared, empty_training_clusters))
+    Ok(CentroidUpdateOutcome {
+        centroids: updated,
+        max_shift_squared,
+        empty_training_clusters,
+        splits_applied,
+    })
+}
+
+fn find_highest_error_donor(cluster_sse: &[f64], counts: &[u64]) -> Option<usize> {
+    let mut best_c: Option<usize> = None;
+    let mut best_sse = -1.0_f64;
+    for (c, (&sse, &cnt)) in cluster_sse.iter().zip(counts.iter()).enumerate() {
+        if cnt >= 2 && sse.is_finite() && sse > best_sse {
+            best_sse = sse;
+            best_c = Some(c);
+        }
+    }
+    best_c
+}
+
+fn find_lowest_error_recipient(cluster_sse: &[f64], donor: usize) -> Option<usize> {
+    let mut best_c: Option<usize> = None;
+    let mut min_sse = f64::INFINITY;
+    for (c, &sse) in cluster_sse.iter().enumerate() {
+        if c != donor && sse.is_finite() && sse < min_sse {
+            min_sse = sse;
+            best_c = Some(c);
+        }
+    }
+    best_c
+}
+
+fn lbg_split_centroid(
+    points: &[&FeatureVector],
+    labels: &[u32],
+    donor_center: &FeatureVector,
+    donor: usize,
+    recipient: usize,
+    out_centroids: &mut [FeatureVector],
+) -> bool {
+    let mut dim_sq_diff = [0.0_f64; FEATURE_DIMENSION];
+    let mut n_donor = 0_u64;
+
+    for (point, &lbl) in points.iter().zip(labels.iter()) {
+        if lbl as usize == donor {
+            n_donor += 1;
+            for d in 0..FEATURE_DIMENSION {
+                let diff = f64::from(point[d]) - f64::from(donor_center[d]);
+                dim_sq_diff[d] += diff * diff;
+            }
+        }
+    }
+
+    if n_donor < 2 {
+        return false;
+    }
+
+    let mut split_dim = 0_usize;
+    let mut max_var = -1.0_f64;
+    for (d, &sq_sum) in dim_sq_diff.iter().enumerate() {
+        let var = sq_sum / (n_donor as f64);
+        if var.is_finite() && var > max_var {
+            max_var = var;
+            split_dim = d;
+        }
+    }
+
+    let eps = max_var.sqrt().clamp(1.0e-3, 0.25) as f32;
+    let mut pos = *donor_center;
+    let mut neg = *donor_center;
+
+    let pos_val = f64::from(donor_center[split_dim]) + f64::from(eps);
+    let neg_val = f64::from(donor_center[split_dim]) - f64::from(eps);
+    if !pos_val.is_finite() || !neg_val.is_finite() {
+        return false;
+    }
+    pos[split_dim] = pos_val as f32;
+    neg[split_dim] = neg_val as f32;
+
+    out_centroids[donor] = pos;
+    out_centroids[recipient] = neg;
+    true
 }
 
 struct PartialCentroids {
     sums: Vec<f64>,
     counts: Vec<u64>,
+    sse: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Copy)]

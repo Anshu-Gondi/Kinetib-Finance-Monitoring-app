@@ -76,6 +76,8 @@ fn main() {
     // bindgen/libclang consumes this variable on cross builds when supplied.
     println!("cargo:rerun-if-env-changed=BINDGEN_EXTRA_CLANG_ARGS_{target}");
 
+    configure_wsl_cuda_rpath(&target);
+
     // Compile the canonical C core. In this crate, CMake must not enable IPO/LTO:
     // we want native code that is easy to inspect and debug across the FFI edge.
     let mut cmake_config = cmake::Config::new(&c_core_dir);
@@ -287,5 +289,15 @@ fn emit_rerun_tree(root: &Path) {
                 println!("cargo:rerun-if-changed={}", path.display());
             }
         }
+    }
+}
+
+fn configure_wsl_cuda_rpath(target: &str) {
+    let cuda_enabled = env::var_os("CARGO_FEATURE_CUDA").is_some();
+    let is_linux = target.contains("linux");
+    let wsl_lib_dir = Path::new("/usr/lib/wsl/lib");
+
+    if cuda_enabled && is_linux && wsl_lib_dir.is_dir() {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/wsl/lib");
     }
 }

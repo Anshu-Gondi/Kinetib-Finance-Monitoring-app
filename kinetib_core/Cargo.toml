@@ -10,6 +10,7 @@ members = [
     "kinetib_axum",
     "kinetib_voice",
     "kinetib_voice/offline_builder",
+    "kinetib_voice/sherpa_onnx_asr_model",
     "kinetib_app",
     "kinetib_ipc_protocol",
     "kinetib_recurrence",

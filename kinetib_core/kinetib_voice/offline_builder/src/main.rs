@@ -43,6 +43,8 @@ use tracing_subscriber::EnvFilter;
 //
 
 mod audio;
+#[cfg(feature = "cuda")]
+mod config;
 mod dataset;
 mod export;
 mod features;
@@ -70,6 +72,10 @@ const DEFAULT_CODEBOOK_SIZE: usize = 128;
 const DEFAULT_KMEANS_ITERATIONS: usize = 500;
 
 const DEFAULT_KMEANS_SEED: u64 = 0xF1_0C_A11;
+
+const DEFAULT_KMEANS_SEEDS: usize = 4;
+
+const DEFAULT_MAX_LBG_SPLITS: usize = 8;
 
 const DEFAULT_WORKERS: usize = 0;
 
@@ -128,6 +134,14 @@ struct Cli {
     /// Deterministic K-means seed.
     #[arg(long, default_value_t = DEFAULT_KMEANS_SEED)]
     kmeans_seed: u64,
+
+    /// Number of deterministic K-means seeds evaluated per language (best-of-N).
+    #[arg(long, default_value_t = DEFAULT_KMEANS_SEEDS)]
+    num_seeds: usize,
+
+    /// Maximum LBG high-error cluster splits per seed run.
+    #[arg(long, default_value_t = DEFAULT_MAX_LBG_SPLITS)]
+    max_lbg_splits: usize,
 
     /// Number of CPU workers.
     ///
@@ -198,6 +212,8 @@ pub struct BuilderConfig {
     pub codebook_size: usize,
     pub kmeans_iterations: usize,
     pub kmeans_seed: u64,
+    pub num_seeds: usize,
+    pub max_lbg_splits: usize,
 
     pub workers: usize,
 
@@ -211,6 +227,9 @@ pub struct BuilderConfig {
 // =============================================================================
 
 fn main() -> Result<()> {
+    #[cfg(feature = "cuda")]
+    config::ensure_cuda_library_paths();
+
     let cli = Cli::parse();
 
     init_logging(cli.verbose)?;
@@ -230,6 +249,9 @@ fn main() -> Result<()> {
         codebook_size: cli.codebook_size,
         kmeans_iterations: cli.kmeans_iterations,
         kmeans_seed: cli.kmeans_seed,
+
+        num_seeds: cli.num_seeds,
+        max_lbg_splits: cli.max_lbg_splits,
 
         workers: cli.workers,
         export_codebooks: !cli.no_export,
@@ -307,6 +329,8 @@ fn validate_config(config: &BuilderConfig) -> Result<()> {
         config.kmeans_iterations > 0,
         "kmeans_iterations must be greater than zero"
     );
+
+    anyhow::ensure!(config.num_seeds >= 1, "num_seeds must be at least 1");
 
     Ok(())
 }
@@ -474,6 +498,8 @@ fn run_train(config: &BuilderConfig) -> Result<()> {
         max_iterations: config.kmeans_iterations,
         seed: config.kmeans_seed,
         workers: config.workers,
+        num_seeds: config.num_seeds,
+        max_lbg_splits: config.max_lbg_splits,
     };
 
     let codebooks = kmeans::train_codebooks(&normalized, &kmeans_config)
@@ -632,6 +658,8 @@ fn print_header(title: &str, config: &BuilderConfig) {
     println!(" Codebook size   : {}", config.codebook_size);
     println!(" K-means iters   : {}", config.kmeans_iterations);
     println!(" K-means seed    : {}", config.kmeans_seed);
+    println!(" Multi-seeds (N) : {}", config.num_seeds);
+    println!(" Max LBG splits  : {}", config.max_lbg_splits);
     println!(
         " Runtime export  : {}",
         if config.export_codebooks {

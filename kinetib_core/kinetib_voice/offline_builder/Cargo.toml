@@ -56,6 +56,9 @@ tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 # Optional CUDA 12.1 backend.
 cudarc = { version = "0.19.8", optional = true, features = ["cuda-12010"] }
 
+# Path  resolvers for the  cuda drivers
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [build-dependencies]
 # ============================================================================
@@ -70,8 +73,4 @@ cc = "1.8.0"
 
 # Disable the optional prettyplease formatter to avoid the syn-major mismatch.
 # Preserve runtime libclang loading and bindgen logging.
-bindgen = {
-    version = "0.73.2",
-    default-features = false,
-    features = ["runtime", "logging"]
-}
+bindgen = { version = "0.73.2", default-features = false, features = ["runtime", "logging"] }
