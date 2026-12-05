@@ -1,4 +1,5 @@
-//! Fixed rule lexicon for deterministic finance-intent recognition.
+//! Fixed rule lexicon for deterministic finance-intent recognition across
+//! personal finance, CA/accountant, financial consultant, and executive workflows.
 //! Scores are rule strengths, not calibrated probabilities.
 
 use super::classify::IntentKind;
@@ -15,7 +16,9 @@ pub(super) struct Rule {
 // Higher-scoring rules are more explicit. Broad single words intentionally receive
 // lower scores so they can be surfaced for clarification but not treated as commands.
 pub(super) const RULES: &[Rule] = &[
-    // English
+    // =========================================================================
+    // ENGLISH — Personal Finance
+    // =========================================================================
     Rule {
         phrase: "calculate emi",
         kind: IntentKind::CalculateEmi,
@@ -113,12 +116,6 @@ pub(super) const RULES: &[Rule] = &[
         score: 99,
     },
     Rule {
-        phrase: "pay",
-        kind: IntentKind::PayBill,
-        language: TranscriptLanguage::English,
-        score: 70,
-    },
-    Rule {
         phrase: "pay bill",
         kind: IntentKind::PayBill,
         language: TranscriptLanguage::English,
@@ -153,6 +150,12 @@ pub(super) const RULES: &[Rule] = &[
         kind: IntentKind::PayBill,
         language: TranscriptLanguage::English,
         score: 97,
+    },
+    Rule {
+        phrase: "pay",
+        kind: IntentKind::PayBill,
+        language: TranscriptLanguage::English,
+        score: 70,
     },
     Rule {
         phrase: "check balance",
@@ -304,7 +307,206 @@ pub(super) const RULES: &[Rule] = &[
         language: TranscriptLanguage::English,
         score: 84,
     },
-    // French. ASCII spellings are included where commonly used without accents.
+
+    // =========================================================================
+    // ENGLISH — CA / Accountant, Consultant, and Executive (CEO/CFO/CTO)
+    // =========================================================================
+    Rule {
+        phrase: "reconcile ledger",
+        kind: IntentKind::ReconcileLedger,
+        language: TranscriptLanguage::English,
+        score: 99,
+    },
+    Rule {
+        phrase: "bank reconciliation",
+        kind: IntentKind::ReconcileLedger,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "reconcile accounts",
+        kind: IntentKind::ReconcileLedger,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "general ledger",
+        kind: IntentKind::ReconcileLedger,
+        language: TranscriptLanguage::English,
+        score: 93,
+    },
+    Rule {
+        phrase: "ledger",
+        kind: IntentKind::ReconcileLedger,
+        language: TranscriptLanguage::English,
+        score: 84,
+    },
+    Rule {
+        phrase: "gst filing",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "tax liability",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "input tax credit",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "tds deduction",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::English,
+        score: 96,
+    },
+    Rule {
+        phrase: "tax review",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::English,
+        score: 95,
+    },
+    Rule {
+        phrase: "gst",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::English,
+        score: 88,
+    },
+    Rule {
+        phrase: "audit trail",
+        kind: IntentKind::AuditCompliance,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "compliance check",
+        kind: IntentKind::AuditCompliance,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "audit discrepancy",
+        kind: IntentKind::AuditCompliance,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "audit",
+        kind: IntentKind::AuditCompliance,
+        language: TranscriptLanguage::English,
+        score: 86,
+    },
+    Rule {
+        phrase: "runway",
+        kind: IntentKind::ForecastAndRunway,
+        language: TranscriptLanguage::English,
+        score: 95,
+    },
+    Rule {
+        phrase: "burn rate",
+        kind: IntentKind::ForecastAndRunway,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "cash flow forecast",
+        kind: IntentKind::ForecastAndRunway,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "forecast",
+        kind: IntentKind::ForecastAndRunway,
+        language: TranscriptLanguage::English,
+        score: 85,
+    },
+    Rule {
+        phrase: "asset allocation",
+        kind: IntentKind::PortfolioAndAllocation,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "portfolio allocation",
+        kind: IntentKind::PortfolioAndAllocation,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "rebalance portfolio",
+        kind: IntentKind::PortfolioAndAllocation,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "portfolio",
+        kind: IntentKind::PortfolioAndAllocation,
+        language: TranscriptLanguage::English,
+        score: 86,
+    },
+    Rule {
+        phrase: "unit economics",
+        kind: IntentKind::UnitEconomicsAndMargin,
+        language: TranscriptLanguage::English,
+        score: 99,
+    },
+    Rule {
+        phrase: "gross margin",
+        kind: IntentKind::UnitEconomicsAndMargin,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "cac payback",
+        kind: IntentKind::UnitEconomicsAndMargin,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "ltv cac",
+        kind: IntentKind::UnitEconomicsAndMargin,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "margin",
+        kind: IntentKind::UnitEconomicsAndMargin,
+        language: TranscriptLanguage::English,
+        score: 83,
+    },
+    Rule {
+        phrase: "cloud spend",
+        kind: IntentKind::InfraAndVendorSpend,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "infrastructure cost",
+        kind: IntentKind::InfraAndVendorSpend,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "vendor spend",
+        kind: IntentKind::InfraAndVendorSpend,
+        language: TranscriptLanguage::English,
+        score: 97,
+    },
+    Rule {
+        phrase: "gpu cost",
+        kind: IntentKind::InfraAndVendorSpend,
+        language: TranscriptLanguage::English,
+        score: 95,
+    },
+
+    // =========================================================================
+    // FRENCH — Personal, CA/Accounting, Advisory, and Executive
+    // =========================================================================
     Rule {
         phrase: "virement",
         kind: IntentKind::TransferMoney,
@@ -413,12 +615,93 @@ pub(super) const RULES: &[Rule] = &[
         language: TranscriptLanguage::French,
         score: 96,
     },
-    // Hindi. Spans remain byte offsets, so UTF-8 Hindi text is safe to reference.
+    Rule {
+        phrase: "rapprochement bancaire",
+        kind: IntentKind::ReconcileLedger,
+        language: TranscriptLanguage::French,
+        score: 98,
+    },
+    Rule {
+        phrase: "grand livre",
+        kind: IntentKind::ReconcileLedger,
+        language: TranscriptLanguage::French,
+        score: 94,
+    },
+    Rule {
+        phrase: "declaration tva",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::French,
+        score: 97,
+    },
+    Rule {
+        phrase: "déclaration tva",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::French,
+        score: 97,
+    },
+    Rule {
+        phrase: "audit",
+        kind: IntentKind::AuditCompliance,
+        language: TranscriptLanguage::French,
+        score: 88,
+    },
+    Rule {
+        phrase: "trésorerie",
+        kind: IntentKind::ForecastAndRunway,
+        language: TranscriptLanguage::French,
+        score: 92,
+    },
+    Rule {
+        phrase: "portefeuille",
+        kind: IntentKind::PortfolioAndAllocation,
+        language: TranscriptLanguage::French,
+        score: 88,
+    },
+    Rule {
+        phrase: "marge brute",
+        kind: IntentKind::UnitEconomicsAndMargin,
+        language: TranscriptLanguage::French,
+        score: 97,
+    },
+    Rule {
+        phrase: "coût cloud",
+        kind: IntentKind::InfraAndVendorSpend,
+        language: TranscriptLanguage::French,
+        score: 96,
+    },
+
+    // =========================================================================
+    // HINDI — Personal Finance, CA/Accounting, Advisory, and Executive
+    // =========================================================================
     Rule {
         phrase: "ट्रांसफर",
         kind: IntentKind::TransferMoney,
         language: TranscriptLanguage::Hindi,
         score: 96,
+    },
+    Rule {
+        phrase: "भेजने",
+        kind: IntentKind::TransferMoney,
+        language: TranscriptLanguage::Hindi,
+        score: 93,
+    },
+    Rule {
+        phrase: "भेजना",
+        kind: IntentKind::TransferMoney,
+        language: TranscriptLanguage::Hindi,
+        score: 93,
+    },
+    Rule {
+        phrase: "भेज दो",
+        kind: IntentKind::TransferMoney,
+        language: TranscriptLanguage::Hindi,
+        score: 94,
+    },
+    Rule {
+        phrase: "भेज दें",
+        kind: IntentKind::TransferMoney,
+        language: TranscriptLanguage::Hindi,
+        score: 94,
     },
     Rule {
         phrase: "भेजो",
@@ -451,6 +734,12 @@ pub(super) const RULES: &[Rule] = &[
         score: 96,
     },
     Rule {
+        phrase: "बिल भरो",
+        kind: IntentKind::PayBill,
+        language: TranscriptLanguage::Hindi,
+        score: 94,
+    },
+    Rule {
         phrase: "बैलेंस चेक",
         kind: IntentKind::CheckBalance,
         language: TranscriptLanguage::Hindi,
@@ -469,10 +758,28 @@ pub(super) const RULES: &[Rule] = &[
         score: 98,
     },
     Rule {
+        phrase: "लेनदेन",
+        kind: IntentKind::ListTransactions,
+        language: TranscriptLanguage::Hindi,
+        score: 82,
+    },
+    Rule {
         phrase: "खर्च दर्ज",
         kind: IntentKind::RecordExpense,
         language: TranscriptLanguage::Hindi,
         score: 97,
+    },
+    Rule {
+        phrase: "खर्च किया",
+        kind: IntentKind::RecordExpense,
+        language: TranscriptLanguage::Hindi,
+        score: 93,
+    },
+    Rule {
+        phrase: "खर्च हुए",
+        kind: IntentKind::RecordExpense,
+        language: TranscriptLanguage::Hindi,
+        score: 93,
     },
     Rule {
         phrase: "खर्च",
@@ -487,6 +794,12 @@ pub(super) const RULES: &[Rule] = &[
         score: 97,
     },
     Rule {
+        phrase: "कमाया",
+        kind: IntentKind::RecordIncome,
+        language: TranscriptLanguage::Hindi,
+        score: 92,
+    },
+    Rule {
         phrase: "वेतन",
         kind: IntentKind::RecordIncome,
         language: TranscriptLanguage::Hindi,
@@ -497,5 +810,53 @@ pub(super) const RULES: &[Rule] = &[
         kind: IntentKind::CalculateEmi,
         language: TranscriptLanguage::Hindi,
         score: 97,
+    },
+    Rule {
+        phrase: "खाता मिलान",
+        kind: IntentKind::ReconcileLedger,
+        language: TranscriptLanguage::Hindi,
+        score: 96,
+    },
+    Rule {
+        phrase: "जीएसटी",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::Hindi,
+        score: 90,
+    },
+    Rule {
+        phrase: "टैक्स",
+        kind: IntentKind::TaxAndGstReview,
+        language: TranscriptLanguage::Hindi,
+        score: 86,
+    },
+    Rule {
+        phrase: "ऑडिट",
+        kind: IntentKind::AuditCompliance,
+        language: TranscriptLanguage::Hindi,
+        score: 88,
+    },
+    Rule {
+        phrase: "रनवे",
+        kind: IntentKind::ForecastAndRunway,
+        language: TranscriptLanguage::Hindi,
+        score: 92,
+    },
+    Rule {
+        phrase: "पोर्टफोलियो",
+        kind: IntentKind::PortfolioAndAllocation,
+        language: TranscriptLanguage::Hindi,
+        score: 88,
+    },
+    Rule {
+        phrase: "मार्जिन",
+        kind: IntentKind::UnitEconomicsAndMargin,
+        language: TranscriptLanguage::Hindi,
+        score: 85,
+    },
+    Rule {
+        phrase: "क्लाउड खर्च",
+        kind: IntentKind::InfraAndVendorSpend,
+        language: TranscriptLanguage::Hindi,
+        score: 95,
     },
 ];

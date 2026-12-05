@@ -5,5 +5,4 @@ pub const FIN_VOICE_CODEBOOK_FORMAT_VERSION: u32 = 1;
 pub const FIN_VOICE_CODEBOOK_SCHEMA_VERSION: u32 = 1;
 pub const FIN_VOICE_CODEBOOK_FEATURE_SCHEMA_VERSION: u32 = 1;
 /// Canonical FP32 codebook artifact, embedded into the Rust runtime binary.
-pub static FIN_VOICE_CODEBOOK_FVCB: &[u8] =
-include_bytes!("codebooks/fin_voice_codebooks.fvcb");
+pub static FIN_VOICE_CODEBOOK_FVCB: &[u8] = include_bytes!("codebooks/fin_voice_codebooks.fvcb");

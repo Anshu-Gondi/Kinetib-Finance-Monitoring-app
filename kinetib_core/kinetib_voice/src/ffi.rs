@@ -19,8 +19,7 @@ const _: () = {
     assert!(core::mem::size_of::<raw::FinVoiceFfiAbiInfo>() > 0);
     assert!(core::mem::align_of::<raw::FinVoiceFfiAbiInfo>() >= 4);
     assert!(
-        core::mem::size_of_val(&crate::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FORMAT_VERSION)
-            == 4
+        core::mem::size_of_val(&crate::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FORMAT_VERSION) == 4
     );
 };
 

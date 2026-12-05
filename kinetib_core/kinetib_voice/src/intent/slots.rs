@@ -20,6 +20,12 @@ pub(super) fn extract_slots(
             | IntentKind::SetBudget
             | IntentKind::PayBill
             | IntentKind::CalculateEmi
+            | IntentKind::ReconcileLedger
+            | IntentKind::TaxAndGstReview
+            | IntentKind::ForecastAndRunway
+            | IntentKind::PortfolioAndAllocation
+            | IntentKind::UnitEconomicsAndMargin
+            | IntentKind::InfraAndVendorSpend
     ) {
         find_amount(text, language, kind)
     } else {
@@ -47,6 +53,16 @@ pub(super) fn extract_slots(
         IntentKind::SetBudget => (
             None,
             find_value_after_any(text, &["for", "on", "pour", "के लिए"], language),
+        ),
+        IntentKind::ReconcileLedger
+        | IntentKind::TaxAndGstReview
+        | IntentKind::AuditCompliance
+        | IntentKind::ForecastAndRunway
+        | IntentKind::PortfolioAndAllocation
+        | IntentKind::UnitEconomicsAndMargin
+        | IntentKind::InfraAndVendorSpend => (
+            None,
+            find_value_after_any(text, &["for", "on", "pour", "के लिए", "पर"], language),
         ),
         _ => (None, None),
     };
@@ -127,7 +143,16 @@ pub(super) fn missing_for(kind: IntentKind, slots: ExtractedSlots) -> MissingSlo
                 missing.push(MissingSlot::EmiTenure);
             }
         }
-        IntentKind::CheckBalance | IntentKind::ListTransactions | IntentKind::Unknown => {}
+        IntentKind::CheckBalance
+        | IntentKind::ListTransactions
+        | IntentKind::ReconcileLedger
+        | IntentKind::TaxAndGstReview
+        | IntentKind::AuditCompliance
+        | IntentKind::ForecastAndRunway
+        | IntentKind::PortfolioAndAllocation
+        | IntentKind::UnitEconomicsAndMargin
+        | IntentKind::InfraAndVendorSpend
+        | IntentKind::Unknown => {}
     }
     missing
 }
@@ -201,6 +226,7 @@ fn amount_context_score(text: &str, number: TextSpan, kind: IntentKind) -> u8 {
                 "income",
                 "credited",
                 "वेतन",
+                "कमाया",
                 "revenu",
                 "salaire",
             ]
@@ -211,6 +237,8 @@ fn amount_context_score(text: &str, number: TextSpan, kind: IntentKind) -> u8 {
                 "send",
                 "move money",
                 "भेजो",
+                "भेजने",
+                "भेजना",
                 "ट्रांसफर",
                 "virement",
             ]
@@ -236,6 +264,20 @@ fn amount_context_score(text: &str, number: TextSpan, kind: IntentKind) -> u8 {
             ]
         }
         IntentKind::CalculateEmi => cues = &["calculate emi", "emi", "principal", "loan amount"],
+        IntentKind::ReconcileLedger => {
+            cues = &["reconcile", "ledger", "खाता मिलान", "rapprochement"]
+        }
+        IntentKind::TaxAndGstReview => cues = &["gst", "tax", "tds", "जीएसटी", "टैक्स", "tva"],
+        IntentKind::ForecastAndRunway => cues = &["runway", "burn", "forecast", "रनवे", "trésorerie"],
+        IntentKind::PortfolioAndAllocation => {
+            cues = &["portfolio", "allocation", "पोर्टफोलियो", "portefeuille"]
+        }
+        IntentKind::UnitEconomicsAndMargin => {
+            cues = &["margin", "cac", "ltv", "unit economics", "मार्जिन"]
+        }
+        IntentKind::InfraAndVendorSpend => {
+            cues = &["cloud", "infrastructure", "vendor", "gpu", "क्लाउड खर्च"]
+        }
         _ => {}
     }
     if let Some(distance) = closest_preceding_cue(text, number.start(), cues) {
@@ -342,7 +384,7 @@ fn detect_currency(text: &str, number: TextSpan) -> Option<Currency> {
     if before.trim_end().ends_with('₹')
         || after.trim_start().starts_with("₹")
         || ends_with_code(before, &["inr", "rs", "rs."])
-        || starts_with_code(after, &["inr", "rupee", "rupees"])
+        || starts_with_code(after, &["inr", "rupee", "rupees", "रुपये", "रुपया", "रु"])
     {
         Some(Currency::Inr)
     } else if before.trim_end().ends_with('$')
@@ -377,8 +419,8 @@ fn starts_with_currency(text: &str) -> bool {
         || starts_with_code(
             tail,
             &[
-                "inr", "usd", "eur", "gbp", "rupee", "rupees", "dollar", "dollars", "euro",
-                "euros", "pound", "pounds",
+                "inr", "usd", "eur", "gbp", "rupee", "rupees", "रुपये", "रुपया", "रु", "dollar",
+                "dollars", "euro", "euros", "pound", "pounds",
             ],
         )
 }
@@ -439,7 +481,6 @@ fn looks_like_date_or_identifier(
     ) {
         return true;
     }
-    // A four-digit year is not an amount unless explicitly marked with a currency.
     if let Some(value) = number.resolve(text).and_then(|raw| raw.parse::<u16>().ok()) {
         if (1900..=2200).contains(&value) {
             return true;
@@ -494,11 +535,9 @@ fn looks_like_date_or_identifier(
         .iter()
         .filter_map(|month| find_phrase(text, month))
         .any(|month| {
-            // Month + one/two-digit number commonly represents dates (e.g. October 12).
             let month_before_day = month.end() <= number.start()
                 && number.start() - month.end() <= 4
                 && numeric_width <= 2;
-            // Day + month only looks date-like with an explicit date preposition ("on 12 March").
             let date_preposition = ends_with_code(
                 before,
                 &["on", "on the", "dated", "date", "le", "du", "दिनांक"],
@@ -628,7 +667,6 @@ fn find_known_bill(text: &str) -> Option<TextSpan> {
         "credit card",
         "rent",
         "electricity",
-        "water bill",
         "internet",
         "rent bill",
         "बिजली बिल",
@@ -699,18 +737,13 @@ fn find_value_after_any(
     };
     let mut end = text.len();
     for (relative, ch) in tail.char_indices() {
-        if matches!(ch, ',' | ';' | '!' | '?' | '\n' | '\r') {
-            end = end.min(start + relative);
-            break;
-        }
-        if ch == '.' {
+        if matches!(ch, ',' | ';' | '!' | '?' | '\n' | '\r' | '.') {
             end = end.min(start + relative);
             break;
         }
     }
     for stop in stop_words {
         if let Some(span) = find_phrase(tail, stop.trim_start()) {
-            // A stop phrase only shortens this value when it follows a separator space.
             if span.start() > 0
                 && tail[..span.start()]
                     .chars()

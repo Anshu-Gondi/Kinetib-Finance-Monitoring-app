@@ -1,26 +1,26 @@
-# FinTally Voice
+# Kinetib Voice
 
-**A bounded-memory, multilingual voice-processing and intent-control subsystem for FinTally.**
+**A bounded-memory, multilingual voice-processing and intent-control subsystem for Kinetib.**
 
-FinTally Voice separates low-level audio processing from application-level interpretation and from offline model/codebook preparation. The native C core owns performance-sensitive DSP and fixed-capacity primitives; the Rust runtime coordinates lifecycle, ASR integration, transcript handling, deterministic intent and slot extraction, prompt drafting, and bounded communication between workers. The offline builder prepares datasets and generates artifacts that can be packaged with the runtime.
+Kinetib Voice separates low-level audio processing from application-level interpretation and from offline model/codebook preparation. The native C core owns performance-sensitive DSP and fixed-capacity primitives; the Rust runtime coordinates lifecycle, ASR integration, transcript handling, deterministic intent and slot extraction, prompt drafting, and bounded communication between workers. The offline builder prepares datasets and generates artifacts that can be packaged with the runtime.
 
 > **Financial safety rule:** classifying a request is not authorization to perform it. Money-moving requests must be reviewed through an explicit approval path. Negated, ambiguous, incomplete, invalid, or unsupported requests must not authorize a financial mutation. The voice smoke harness and benchmarks do not execute financial operations.
 
 ## Contents
 
-- [Goals and design principles](#goals-and-design-principles)
-- [Architecture at a glance](#architecture-at-a-glance)
-- [Repository layout](#repository-layout)
-- [Runtime data flow](#runtime-data-flow)
-- [The three main parts](#the-three-main-parts)
-- [Codebooks and offline artifacts](#codebooks-and-offline-artifacts)
-- [Memory, real-time, and cache constraints](#memory-real-time-and-cache-constraints)
-- [Testing strategy](#testing-strategy)
-- [Benchmarks and profiling](#benchmarks-and-profiling)
-- [Build and development commands](#build-and-development-commands)
-- [Data and generated files](#data-and-generated-files)
-- [Dependency policy](#dependency-policy)
-- [Current boundaries and future work](#current-boundaries-and-future-work)
+* [Goals and design principles](https://www.google.com/search?q=%23goals-and-design-principles)
+* [Architecture at a glance](https://www.google.com/search?q=%23architecture-at-a-glance)
+* [Repository layout](https://www.google.com/search?q=%23repository-layout)
+* [Runtime data flow](https://www.google.com/search?q=%23runtime-data-flow)
+* [The three main parts](https://www.google.com/search?q=%23the-three-main-parts)
+* [Codebooks and offline artifacts](https://www.google.com/search?q=%23codebooks-and-offline-artifacts)
+* [Memory, real-time, and cache constraints](https://www.google.com/search?q=%23memory-real-time-and-cache-constraints)
+* [Testing strategy](https://www.google.com/search?q=%23testing-strategy)
+* [Benchmarks and profiling](https://www.google.com/search?q=%23benchmarks-and-profiling)
+* [Build and development commands](https://www.google.com/search?q=%23build-and-development-commands)
+* [Data and generated files](https://www.google.com/search?q=%23data-and-generated-files)
+* [Dependency policy](https://www.google.com/search?q=%23dependency-policy)
+* [Current boundaries and future work](https://www.google.com/search?q=%23current-boundaries-and-future-work)
 
 ## Goals and design principles
 
@@ -59,9 +59,10 @@ flowchart TD
 
     R[Tests and benchmarks] -. verify and measure .-> B
     R -. verify and measure .-> L
+
 ```
 
-The diagram represents the intended architectural responsibilities visible from the repository structure. Exact call ordering and any downstream approval executor are determined by the implementation and its integration in the parent FinTally application.
+The diagram represents the intended architectural responsibilities visible from the repository structure. Exact call ordering and any downstream approval executor are determined by the implementation and its integration in the parent Kinetib application.
 
 ## Repository layout
 
@@ -77,6 +78,7 @@ kinetib_voice/
 ├── tests/                        # Rust integration tests
 ├── scripts/                      # Dataset, validation, benchmark and profiling helpers
 └── benchmark-results/            # Local benchmark output; normally not committed
+
 ```
 
 ### `src/` — normal Rust runtime
@@ -84,7 +86,7 @@ kinetib_voice/
 This is the application/runtime side. It runs during normal use and coordinates the components that process a transcript or audio frame.
 
 | Path | Responsibility | Why it is separate |
-|---|---|---|
+| --- | --- | --- |
 | `src/lib.rs` | Crate entry point and public module surface | Provides a controlled API to examples, tests, and other crates. |
 | `src/engine.rs`, `src/engine/` | Runtime lifecycle, engine types, and event contracts | Keeps state transitions and runtime contracts explicit. |
 | `src/ffi.rs` | Rust-to-C foreign-function interface | Centralizes the boundary between Rust ownership and native C calls. |
@@ -102,7 +104,7 @@ This is the application/runtime side. It runs during normal use and coordinates 
 The C core contains low-level routines where tight control over data layout, fixed-capacity storage, SIMD dispatch, or per-frame processing is useful.
 
 | Path | Responsibility | Why it belongs in the native layer |
-|---|---|---|
+| --- | --- | --- |
 | `c_core/include/` | Public C headers and kernel declarations | Establishes explicit interfaces between native components and the FFI shim. |
 | `c_core/src/acoustic_dsp.c` | Acoustic DSP orchestration | Groups the native audio-processing path. |
 | `c_core/src/mfcc.c` | MFCC feature extraction | Computes a common compact audio feature representation. |
@@ -126,7 +128,7 @@ The existence of a SIMD-dispatch layer does not prove that SIMD is faster on eve
 The offline builder is a separate Cargo package for preparing data and producing codebook artifacts. It is not part of normal per-frame runtime processing.
 
 | Path | Responsibility |
-|---|---|
+| --- | --- |
 | `offline_builder/src/main.rs` | CLI entry point for offline preparation/training/validation workflows. |
 | `offline_builder/src/audio/` | Audio decode, conversion, and resampling code. |
 | `offline_builder/src/dataset/` | Dataset discovery, manifests, and corpus-specific readers. |
@@ -144,25 +146,25 @@ The offline builder is a separate Cargo package for preparing data and producing
 
 These benchmark targets measure the Rust-facing runtime path independently from the C kernel benchmarks.
 
-- `benches/voice_runtime.rs` measures selected Rust/runtime operations and timing distributions.
-- `benches/voice_allocations.rs` measures Rust allocator activity separately from timing runs, since allocation instrumentation can distort latency measurements.
+* `benches/voice_runtime.rs` measures selected Rust/runtime operations and timing distributions.
+* `benches/voice_allocations.rs` measures Rust allocator activity separately from timing runs, since allocation instrumentation can distort latency measurements.
 
 Allocation counts from Rust's global allocator do **not** automatically include memory allocated directly by C libraries, the operating system, or an ASR backend. Use process memory measurements and native instrumentation as separate sources of evidence.
 
 ### `examples/` — executable examples
 
-`examples/run_voice_engine.rs` is a development smoke harness. It helps verify native ABI initialization, text cleanup, intent/slot output, prompt drafting, and safe review behavior for a given transcript. It is not an application UI, ASR accuracy benchmark, or financial execution service.
+`examples/run_voice_engine.rs` is a development smoke harness. It helps verify native ABI initialization, text cleanup, intent/slot output, prompt drafting, and safe review behavior for a given transcript. It is not an application UI, ASR accuracy benchmark, or financial execution service. `examples/voice_engine_only.rs` exercises `VoiceEngine` (C DSP + VQ) without ASR or text intent models to measure the low-memory DSP/VQ floor.
 
 ### `tests/` — Rust integration tests
 
 The integration tests cover the cross-module contracts that are difficult to establish from a single module's unit tests:
 
-- `intent_classification.rs`: intent, required slots, source spans, unsupported/unknown requests, and negation behavior.
-- `prompt_review_flow.rs`: prompt validation, mutation review, negated-request handling, and transcript injection boundaries.
-- `control_plane.rs`: bounded queues, closure, backpressure, worker shutdown, and response validation.
-- `engine_lifecycle.rs`: engine lifecycle, frame constraints, and memory-accounting expectations.
-- `ffi_abi.rs`: compatibility between Rust bindings and generated/native C headers.
-- `transcript_cleanup.rs` and `transcript_cleanup_conservative.rs`: safe normalization and preservation of meaningful text.
+* `intent_classification.rs`: intent, required slots, source spans, unsupported/unknown requests, and negation behavior.
+* `prompt_review_flow.rs`: prompt validation, mutation review, negated-request handling, and transcript injection boundaries.
+* `control_plane.rs`: bounded queues, closure, backpressure, worker shutdown, and response validation.
+* `engine_lifecycle.rs`: engine lifecycle, frame constraints, and memory-accounting expectations.
+* `ffi_abi.rs`: compatibility between Rust bindings and generated/native C headers.
+* `transcript_cleanup.rs` and `transcript_cleanup_conservative.rs`: safe normalization and preservation of meaningful text.
 
 Rust unit tests also live next to implementations under `src/`, while native C tests live under `c_core/tests/`.
 
@@ -170,9 +172,9 @@ Rust unit tests also live next to implementations under `src/`, while native C t
 
 The scripts automate workflows that should not be mixed into production runtime logic:
 
-- `benchmark_rust.sh`, `profile_rust_hardware.sh`: run Rust benchmarks and optionally collect operating-system/hardware counters.
-- `download_common_voice.sh`, `limit_and_convert.sh`, `prepare_codebook_data.sh`: download/prepare datasets and convert audio for offline training.
-- `compare_kmeans_iterations.sh`, `compare_validation_reports.py`: compare offline clustering configurations and validation results.
+* `benchmark_rust.sh`, `profile_rust_hardware.sh`: run Rust benchmarks and optionally collect operating-system/hardware counters.
+* `download_common_voice.sh`, `limit_and_convert.sh`, `prepare_codebook_data.sh`: download/prepare datasets and convert audio for offline training.
+* `compare_kmeans_iterations.sh`, `compare_validation_reports.py`: compare offline clustering configurations and validation results.
 
 Review scripts before use: corpus downloads, dataset conversion, training, and profiling may require substantial storage or compute.
 
@@ -192,11 +194,11 @@ The intended responsibilities are divided into stages. Exact implementation deta
 
 The current structure contains codebook files in more than one location:
 
-- `offline_builder/output/fin_voice_codebooks.fvcb`: offline export output.
-- `offline_builder/output/fin_voice_codebooks.manifest.json`: export metadata/manifest.
-- `offline_builder/output/validation_report.md`: validation summary.
-- `src/codebooks/fin_voice_codebooks.fvcb`: packaged runtime copy.
-- `c_core/src/codebook_*.c` and related generated sources: native codebook data/registry integration.
+* `offline_builder/output/fin_voice_codebooks.fvcb`: offline export output.
+* `offline_builder/output/fin_voice_codebooks.manifest.json`: export metadata/manifest.
+* `offline_builder/output/validation_report.md`: validation summary.
+* `src/codebooks/fin_voice_codebooks.fvcb`: packaged runtime copy.
+* `c_core/src/codebook_*.c` and related generated sources: native codebook data/registry integration.
 
 Treat these as related representations of an artifact, not as interchangeable files. The export/copy/generation process should identify which file is canonical and validate dimensions, language IDs, normalization metadata, version, payload integrity, and manifest agreement before packaging. Do not update the runtime binary and native generated code independently without a reproducible validation path.
 
@@ -224,13 +226,13 @@ Useful latency reports include median, p95, p99, worst observed duration, throug
 
 Tests should cover more than typical successful input. For each critical component, include as applicable:
 
-- **Happy path:** normal valid frame, valid transcript, supported intent, complete required slots.
-- **Boundary path:** empty/minimum/maximum valid payload, exact frame length, queue capacity, input byte cap.
-- **Malformed path:** invalid payload, bad status, unknown fields, corrupted artifacts, invalid FFI arguments.
-- **Worst bounded workload:** long valid transcript, many tokens, full-size buffers, repeated frames, multiple contexts.
-- **Overload path:** full queue, closed channel, unavailable backend, worker shutdown, failed retry, backpressure.
-- **Safety path:** negation, uncertainty, missing amount/payee, conflicting intents, unsupported language, prompt injection.
-- **Performance path:** repeatable measurements with the same input, compiler configuration, CPU placement, and warm-up policy.
+* **Happy path:** normal valid frame, valid transcript, supported intent, complete required slots.
+* **Boundary path:** empty/minimum/maximum valid payload, exact frame length, queue capacity, input byte cap.
+* **Malformed path:** invalid payload, bad status, unknown fields, corrupted artifacts, invalid FFI arguments.
+* **Worst bounded workload:** long valid transcript, many tokens, full-size buffers, repeated frames, multiple contexts.
+* **Overload path:** full queue, closed channel, unavailable backend, worker shutdown, failed retry, backpressure.
+* **Safety path:** negation, uncertainty, missing amount/payee, conflicting intents, unsupported language, prompt injection.
+* **Performance path:** repeatable measurements with the same input, compiler configuration, CPU placement, and warm-up policy.
 
 A passing test suite proves the tested invariants for those test cases. It does not by itself establish timing bounds, no allocations on all paths, ASR recognition quality, cache residency, or safety of an external financial execution integration.
 
@@ -243,6 +245,7 @@ Run Rust commands from the `kinetib_core` Cargo workspace root unless the worksp
 ```bash
 cargo test -p kinetib_voice
 cargo check -p kinetib_voice --all-targets --message-format=short
+
 ```
 
 ### Compile and run the Rust benchmark targets
@@ -250,6 +253,7 @@ cargo check -p kinetib_voice --all-targets --message-format=short
 ```bash
 cargo bench -p kinetib_voice --no-run
 ./kinetib_voice/scripts/benchmark_rust.sh
+
 ```
 
 If the scripts are run from inside `kinetib_voice`, use:
@@ -257,11 +261,28 @@ If the scripts are run from inside `kinetib_voice`, use:
 ```bash
 ./scripts/benchmark_rust.sh
 ./scripts/profile_rust_hardware.sh
+
 ```
 
 The benchmark scripts can write CSV/log files under `benchmark-results/`. Those files are local measurement artifacts, so the repository `.gitignore` should exclude them unless a particular report is intentionally curated and committed elsewhere.
 
 For hardware counters, Linux `perf` may be used if installed and permitted by the host/kernel. When running inside WSL or a virtualized environment, hardware counters may be unavailable or incomplete. Keep the fallback timing result and label missing counter values as unavailable; do not substitute estimates and present them as hardware measurements.
+
+### Measured Memory & Latency Snapshot
+
+Captured on Linux (`x86_64`) via `/proc/self/status` (`VmRSS` / `VmHWM`) and example timing logs (`voice_engine_only` and `live_voice_e2e`), compared against external Windows desktop reference notes for Wispr Flow (~800 MB RAM, cloud-dependent).
+
+| Configuration / App | Mode / Scope | Peak `hwm_mib` (or Reported RAM) | Post-Drop / Exit `rss_mib` | Timing / Latency | Architecture & Privacy |
+| --- | --- | --- | --- | --- | --- |
+| `voice_engine_only` (Run 1) | C DSP + VQ only (`hi` mic) | `3.80 MiB` | `3.80 MiB` | Frame-level DSP/VQ (`124` frames, `prep_ms=11786.49` incl. capture) | Local-first, offline (no text output) |
+| `voice_engine_only` (Run 2) | C DSP + VQ only (`hi` mic) | `3.70 MiB` | `3.70 MiB` | Frame-level DSP/VQ (`149` frames, `prep_ms=5748.76` incl. capture) | Local-first, offline (no text output) |
+| Streaming Zipformer FR (`int8`) | Full pipeline (`fr` `epoch-29-avg-9-with-averaged-model.int8.onnx`) | `210.22 MiB` | `172.22 MiB` | `elapsed_ms=1507.84` (`prep_ms=75.10` on `common_voice_fr_19738183.wav`) | Local-first, offline |
+| `dolphin` (`model.int8.onnx`) | Full pipeline (offline) | `399.78 MiB` | `369.87 MiB` | `elapsed_ms=1398.66` | Local-first, offline |
+| Streaming Zipformer EN | Full pipeline (`en` streaming transducer) | `430.08 MiB` | `310.56 MiB` | `elapsed_ms=2849.67` | Local-first, offline |
+| `nemo-ctc` (`indicconformer-hi`) | Full pipeline (`hi` offline CTC) | `983.43 MiB` | `68.27 MiB` | `elapsed_ms=4532.93` | Local-first, offline |
+| Wispr Flow (Windows reference) | Desktop dictation client | ~800 MB (~763 MiB reported) | N/A (external) | Cloud round-trip + formatting | Cloud-dependent |
+
+Notes: `VmHWM` tracks the highest resident set size reached during the process lifetime, while post-drop `rss_mib` reflects memory reclaimed after dropping the ASR backend. Compare latency across backends on identical `.wav` clips when tuning performance.
 
 ### Native C tests and benchmarks
 
@@ -269,6 +290,7 @@ The native C project provides its own `CMakeLists.txt`, presets, test targets, a
 
 ```bash
 cmake --list-presets -S kinetib_voice/c_core
+
 ```
 
 Then use a preset or the option names documented in `c_core/CMakeLists.txt` and `c_core/CMakePresets.json` to enable native tests/benchmarks. The exact option names should be taken from those files; do not assume that a generic `BUILD_TESTS` or `BUILD_BENCHMARKS` option exists.
@@ -283,6 +305,7 @@ From the Cargo workspace root:
 
 ```bash
 cargo test -p kinetib_voice
+
 ```
 
 Run one focused integration test target, for example:
@@ -293,6 +316,7 @@ cargo test -p kinetib_voice --test prompt_review_flow
 cargo test -p kinetib_voice --test control_plane
 cargo test -p kinetib_voice --test engine_lifecycle
 cargo test -p kinetib_voice --test ffi_abi
+
 ```
 
 ### Smoke harness
@@ -303,6 +327,7 @@ From the Cargo workspace root:
 cargo run -p kinetib_voice --example run_voice_engine -- "transfer 250 to Rahul"
 cargo run -p kinetib_voice --example run_voice_engine -- "transfer 250 to Rahul and rust is good"
 cargo run -p kinetib_voice --example run_voice_engine -- "do not transfer 250 to Rahul"
+
 ```
 
 Expected safety characteristics: a complete transfer produces a review requirement; unrelated trailing speech should not contaminate the payee slot; a negated transfer must not become a normal actionable confirmation; and the harness must not execute a financial operation.
@@ -313,6 +338,7 @@ The offline builder has its own `Cargo.toml`. Inspect its CLI help before invoki
 
 ```bash
 cargo run --manifest-path kinetib_voice/offline_builder/Cargo.toml -- --help
+
 ```
 
 The exact command sequence and required corpus paths are defined by `offline_builder/src/main.rs` and its configuration. Dataset preparation/training should run only when needed; it is not part of the normal runtime build or smoke test.
@@ -321,12 +347,12 @@ The exact command sequence and required corpus paths are defined by `offline_bui
 
 Typically ignore these local files/directories:
 
-- `target/` and other Rust build output;
-- CMake build trees such as `build/`, `build-*`, and `CMakeCache.txt`;
-- `offline_builder/data_raw/` downloaded raw corpus data;
-- `offline_builder/data/` prepared or converted corpus data;
-- `benchmark-results/` local benchmark logs, CSVs, and hardware profiling output;
-- temporary model downloads, caches, and generated dataset shards.
+* `target/` and other Rust build output;
+* CMake build trees such as `build/`, `build-*`, and `CMakeCache.txt`;
+* `offline_builder/data_raw/` downloaded raw corpus data;
+* `offline_builder/data/` prepared or converted corpus data;
+* `benchmark-results/` local benchmark logs, CSVs, and hardware profiling output;
+* temporary model downloads, caches, and generated dataset shards.
 
 Keep these project sources under version control: Rust/C files, headers, tests, scripts, Cargo manifests, CMake configuration, and the benchmark source files. Keep `build.rs` and `CMakeLists.txt`—they are build instructions, not build output. Whether to commit `offline_builder/output/`, packaged `.fvcb` codebooks, and validation reports is a project release decision; document the canonical artifact and regenerate/validate it reproducibly.
 
@@ -340,12 +366,12 @@ Keep optional backends feature-gated so the base runtime does not load or requir
 
 The directory structure shows the components available in this project, but it does not by itself prove every path is active in the default build. In particular:
 
-- optional Sherpa-ONNX support requires its feature and appropriate model/runtime configuration;
-- C test and benchmark targets are separate from ordinary Rust tests and may be disabled in the standard build;
-- Rust allocation benchmarks do not capture all native or third-party allocations;
-- cache and CPU-frequency data are hardware/OS dependent;
-- a smoke example validates the wired development path, not recognition accuracy over a representative evaluation corpus;
-- exported codebooks and generated native data need a clearly defined reproducibility/validation pipeline.
+* optional Sherpa-ONNX support requires its feature and appropriate model/runtime configuration;
+* C test and benchmark targets are separate from ordinary Rust tests and may be disabled in the standard build;
+* Rust allocation benchmarks do not capture all native or third-party allocations;
+* cache and CPU-frequency data are hardware/OS dependent;
+* a smoke example validates the wired development path, not recognition accuracy over a representative evaluation corpus;
+* exported codebooks and generated native data need a clearly defined reproducibility/validation pipeline.
 
 Recommended engineering sequence: **test correctness → establish performance baseline → profile the bottleneck → make one focused change → rerun correctness and benchmarks**. Preserve financial approval gates while optimizing the DSP and control path.
 

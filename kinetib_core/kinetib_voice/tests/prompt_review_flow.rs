@@ -37,7 +37,7 @@ fn read_only_request_builds_a_bounded_safe_summary_prompt() {
     assert!(draft.prompt().contains("untrusted quoted data"));
     assert!(draft
         .prompt()
-        .contains("actual account data will come from FinTally"));
+        .contains("actual account data will come from Kinetib"));
 }
 
 #[test]

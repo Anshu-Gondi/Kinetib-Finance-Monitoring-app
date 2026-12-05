@@ -28,6 +28,7 @@ pub struct Transcript {
     language: TranscriptLanguage,
     removed_fillers: u8,
 }
+
 impl Transcript {
     pub fn raw(&self) -> &str {
         &self.raw
@@ -59,7 +60,18 @@ pub enum TranscriptError {
 
 const EN_FILLERS: &[&str] = &["um", "uh", "erm", "er", "uhh"];
 const FR_FILLERS: &[&str] = &["euh", "heu", "hmm"];
-const HI_FILLERS: &[&str] = &["umm", "hmm", "अं", "उम्"];
+const HI_FILLERS: &[&str] = &["umm", "hmm", "um", "uh", "अं", "उम्", "अम्म", "हम्"];
+
+/// Lightweight script hint when callers pass `TranscriptLanguage::Unknown` (e.g., multilingual CTC).
+pub fn infer_transcript_language(text: &str) -> TranscriptLanguage {
+    if text.chars().any(|c| ('\u{0900}'..='\u{097F}').contains(&c)) {
+        TranscriptLanguage::Hindi
+    } else if text.chars().any(|c| c.is_alphabetic()) {
+        TranscriptLanguage::English
+    } else {
+        TranscriptLanguage::Unknown
+    }
+}
 
 /// Conservative cleanup for an ASR/service worker, not a hard real-time callback.
 /// Only standalone known fillers are removed. Unknown language preserves tokens.
@@ -91,8 +103,9 @@ pub fn clean_transcript(
         if token.len() > MAX_TOKEN_BYTES {
             return Err(TranscriptError::TokenTooLong);
         }
-        let candidate =
-            token.trim_matches(|c: char| matches!(c, ',' | '.' | '!' | '?' | ':' | ';'));
+        let candidate = token.trim_matches(|c: char| {
+            matches!(c, ',' | '.' | '!' | '?' | ':' | ';' | '।' | '॥')
+        });
         let filler = policy == CleanupPolicy::Conservative
             && removed < MAX_FILLER_TOKENS as u8
             && is_filler(candidate, language);
@@ -125,7 +138,9 @@ fn is_filler(token: &str, language: TranscriptLanguage) -> bool {
     match language {
         TranscriptLanguage::English => EN_FILLERS.iter().any(|f| token.eq_ignore_ascii_case(f)),
         TranscriptLanguage::French => FR_FILLERS.iter().any(|f| token.eq_ignore_ascii_case(f)),
-        TranscriptLanguage::Hindi => HI_FILLERS.contains(&token),
+        TranscriptLanguage::Hindi => HI_FILLERS
+            .iter()
+            .any(|f| *f == token || token.eq_ignore_ascii_case(f)),
         TranscriptLanguage::Unknown => false,
     }
 }

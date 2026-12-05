@@ -450,9 +450,7 @@ fn write_report_file(report: &ValidationReport, path: &Path) -> Result<()> {
             writeln!(
                 writer,
                 "- **{}**: {} of {} centroids had zero assignments on the validation split.",
-                item.language,
-                item.empty_validation_clusters,
-                item.cluster_count,
+                item.language, item.empty_validation_clusters, item.cluster_count,
             )?;
         }
     }

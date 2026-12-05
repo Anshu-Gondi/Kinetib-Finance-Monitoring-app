@@ -1,4 +1,4 @@
-//! ASR backend contract and the optional Sherpa-ONNX streaming backend.
+//! ASR backend contract and the optional Sherpa-ONNX streaming and offline backends.
 //!
 //! The recognizer worker owns the backend. A backend is constructed *inside* that
 //! worker so native model/session handles never cross worker boundaries.
@@ -12,6 +12,9 @@ pub const ASR_SAMPLE_RATE_HZ: u32 = 16_000;
 pub const ASR_FRAME_SAMPLES: usize = 320; // 20 ms at 16 kHz
 pub const MAX_TRANSCRIPT_BYTES: usize = 512;
 pub const SHERPA_MAX_THREADS: i32 = 4;
+pub const MAX_OFFLINE_UTTERANCE_SECONDS: usize = 15;
+pub const MAX_OFFLINE_UTTERANCE_SAMPLES: usize =
+    (ASR_SAMPLE_RATE_HZ as usize) * MAX_OFFLINE_UTTERANCE_SECONDS;
 
 #[derive(Debug, Error)]
 pub enum AsrError {
@@ -86,6 +89,8 @@ pub trait AsrBackend: 'static {
 #[derive(Debug, Clone)]
 pub enum AsrBackendConfig {
     SherpaOnnxOnlineTransducer(SherpaOnlineTransducerConfig),
+    SherpaOnnxOfflineNemoCtc(SherpaOfflineNemoCtcConfig),
+    SherpaOnnxOfflineDolphin(SherpaOfflineDolphinConfig),
 }
 
 /// Configuration for a Sherpa-ONNX streaming transducer (encoder/decoder/joiner).
@@ -149,6 +154,102 @@ impl SherpaOnlineTransducerConfig {
     }
 }
 
+/// Configuration for a Sherpa-ONNX offline NeMo CTC model (such as IndicConformer).
+#[derive(Debug, Clone)]
+pub struct SherpaOfflineNemoCtcConfig {
+    pub model: PathBuf,
+    pub tokens: PathBuf,
+    pub provider: String,
+    pub num_threads: i32,
+    pub max_utterance_samples: usize,
+}
+
+impl SherpaOfflineNemoCtcConfig {
+    pub fn new(model: impl Into<PathBuf>, tokens: impl Into<PathBuf>) -> Self {
+        Self {
+            model: model.into(),
+            tokens: tokens.into(),
+            provider: "cpu".to_owned(),
+            num_threads: 1,
+            max_utterance_samples: MAX_OFFLINE_UTTERANCE_SAMPLES,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), AsrError> {
+        if self.num_threads < 1 || self.num_threads > SHERPA_MAX_THREADS {
+            return Err(AsrError::InvalidConfig(
+                "Sherpa-ONNX num_threads must be in 1..=4 for the constrained profile",
+            ));
+        }
+        if self.provider.trim().is_empty() {
+            return Err(AsrError::InvalidConfig(
+                "Sherpa-ONNX provider cannot be empty",
+            ));
+        }
+        if self.max_utterance_samples == 0
+            || self.max_utterance_samples > MAX_OFFLINE_UTTERANCE_SAMPLES
+        {
+            return Err(AsrError::InvalidConfig(
+                "max_utterance_samples must be in 1..=MAX_OFFLINE_UTTERANCE_SAMPLES",
+            ));
+        }
+        for path in [&self.model, &self.tokens] {
+            if !path.is_file() {
+                return Err(AsrError::ModelFileMissing(path.clone()));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Configuration for a Sherpa-ONNX offline Dolphin model.
+#[derive(Debug, Clone)]
+pub struct SherpaOfflineDolphinConfig {
+    pub model: PathBuf,
+    pub tokens: PathBuf,
+    pub provider: String,
+    pub num_threads: i32,
+    pub max_utterance_samples: usize,
+}
+
+impl SherpaOfflineDolphinConfig {
+    pub fn new(model: impl Into<PathBuf>, tokens: impl Into<PathBuf>) -> Self {
+        Self {
+            model: model.into(),
+            tokens: tokens.into(),
+            provider: "cpu".to_owned(),
+            num_threads: 1,
+            max_utterance_samples: MAX_OFFLINE_UTTERANCE_SAMPLES,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), AsrError> {
+        if self.num_threads < 1 || self.num_threads > SHERPA_MAX_THREADS {
+            return Err(AsrError::InvalidConfig(
+                "Sherpa-ONNX num_threads must be in 1..=4 for the constrained profile",
+            ));
+        }
+        if self.provider.trim().is_empty() {
+            return Err(AsrError::InvalidConfig(
+                "Sherpa-ONNX provider cannot be empty",
+            ));
+        }
+        if self.max_utterance_samples == 0
+            || self.max_utterance_samples > MAX_OFFLINE_UTTERANCE_SAMPLES
+        {
+            return Err(AsrError::InvalidConfig(
+                "max_utterance_samples must be in 1..=MAX_OFFLINE_UTTERANCE_SAMPLES",
+            ));
+        }
+        for path in [&self.model, &self.tokens] {
+            if !path.is_file() {
+                return Err(AsrError::ModelFileMissing(path.clone()));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Construct a backend. The caller should invoke this from the dedicated ASR
 /// worker, not from the audio capture or native DSP thread.
 pub fn create_backend(config: AsrBackendConfig) -> Result<Box<dyn AsrBackend>, AsrError> {
@@ -157,6 +258,12 @@ pub fn create_backend(config: AsrBackendConfig) -> Result<Box<dyn AsrBackend>, A
         match config {
             AsrBackendConfig::SherpaOnnxOnlineTransducer(config) => {
                 Ok(Box::new(SherpaOnlineTransducer::create(config)?))
+            }
+            AsrBackendConfig::SherpaOnnxOfflineNemoCtc(config) => {
+                Ok(Box::new(SherpaOfflineCtc::create_nemo_ctc(config)?))
+            }
+            AsrBackendConfig::SherpaOnnxOfflineDolphin(config) => {
+                Ok(Box::new(SherpaOfflineCtc::create_dolphin(config)?))
             }
         }
     }
@@ -173,20 +280,28 @@ const MAX_DECODE_STEPS_PER_FRAME: usize = 32;
 #[cfg(feature = "asr-sherpa-onnx")]
 const MAX_FINISH_DECODE_STEPS: usize = 256;
 #[cfg(feature = "asr-sherpa-onnx")]
-const TAIL_PADDING_FRAMES: usize = 15; // 300 ms, fed as bounded 20 ms chunks
+const TAIL_PADDING_FRAMES: usize = 15; // 300 ms
+#[cfg(feature = "asr-sherpa-onnx")]
+const BATCH_FRAMES: usize = 4; // 80 ms per accept_waveform FFI call
+#[cfg(feature = "asr-sherpa-onnx")]
+const BATCH_SAMPLES: usize = ASR_FRAME_SAMPLES * BATCH_FRAMES;
 
 #[cfg(feature = "asr-sherpa-onnx")]
 #[repr(align(64))]
-struct AlignedFloatFrame([f32; ASR_FRAME_SAMPLES]);
+struct AlignedBatchBuffer([f32; BATCH_SAMPLES]);
+
+#[cfg(feature = "asr-sherpa-onnx")]
+#[repr(align(64))]
+struct AlignedSilenceTail([f32; ASR_FRAME_SAMPLES * TAIL_PADDING_FRAMES]);
 
 #[cfg(feature = "asr-sherpa-onnx")]
 struct SherpaOnlineTransducer {
     recognizer: sherpa_onnx::OnlineRecognizer,
     stream: sherpa_onnx::OnlineStream,
     sample_rate_hz: u32,
-    // Reused every frame: no application-owned audio Vec is allocated per push.
-    pcm_f32: AlignedFloatFrame,
-    // Track hypotheses without maintaining a heap-backed transcript copy.
+    batch_buf: AlignedBatchBuffer,
+    queued_frames: usize,
+    silence_tail: AlignedSilenceTail,
     last_hash: u64,
     last_len: usize,
     has_last: bool,
@@ -218,11 +333,23 @@ impl SherpaOnlineTransducer {
             recognizer,
             stream,
             sample_rate_hz: ASR_SAMPLE_RATE_HZ,
-            pcm_f32: AlignedFloatFrame([0.0; ASR_FRAME_SAMPLES]),
+            batch_buf: AlignedBatchBuffer([0.0; BATCH_SAMPLES]),
+            queued_frames: 0,
+            silence_tail: AlignedSilenceTail([0.0; ASR_FRAME_SAMPLES * TAIL_PADDING_FRAMES]),
             last_hash: 0,
             last_len: 0,
             has_last: false,
         })
+    }
+
+    fn flush_batch(&mut self) {
+        if self.queued_frames == 0 {
+            return;
+        }
+        let samples = self.queued_frames * ASR_FRAME_SAMPLES;
+        self.stream
+            .accept_waveform(self.sample_rate_hz as i32, &self.batch_buf.0[..samples]);
+        self.queued_frames = 0;
     }
 
     fn clear_hypothesis(&mut self) {
@@ -238,7 +365,6 @@ impl SherpaOnlineTransducer {
     }
 
     fn hash_text(bytes: &[u8]) -> u64 {
-        // FNV-1a; only used for change detection, never as identity or security.
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
         for byte in bytes {
             hash ^= u64::from(*byte);
@@ -255,8 +381,6 @@ impl SherpaOnlineTransducer {
         let Some(result) = self.recognizer.get_result(&self.stream) else {
             return Ok(());
         };
-        // Preserve the backend text as returned. Cleanup/normalization belongs
-        // in `transcript::cleanup`, not in the ASR boundary.
         let text = result.text.as_str();
         if text.is_empty() {
             return Ok(());
@@ -280,7 +404,9 @@ impl SherpaOnlineTransducer {
         while steps < max_steps && self.recognizer.is_ready(&self.stream) {
             self.recognizer.decode(&self.stream);
             steps += 1;
+        }
 
+        if steps > 0 {
             if self.recognizer.is_endpoint(&self.stream) {
                 self.emit_current(TranscriptKind::Final, sink)?;
                 self.recognizer.reset(&self.stream);
@@ -314,31 +440,35 @@ impl AsrBackend for SherpaOnlineTransducer {
             });
         }
 
-        // Convert one 20 ms frame into a reusable normalized float buffer.
-        for (out, sample) in self.pcm_f32.0.iter_mut().zip(pcm16.iter().copied()) {
+        let start = self.queued_frames * ASR_FRAME_SAMPLES;
+        let end = start + ASR_FRAME_SAMPLES;
+        for (out, sample) in self.batch_buf.0[start..end]
+            .iter_mut()
+            .zip(pcm16.iter().copied())
+        {
             *out = f32::from(sample) / 32_768.0;
         }
-        self.stream
-            .accept_waveform(sample_rate_hz as i32, &self.pcm_f32.0);
-        // Bound work per input frame to avoid an unbounded decoder loop.
-        self.drain_ready(MAX_DECODE_STEPS_PER_FRAME, sink)?;
+        self.queued_frames += 1;
+
+        if self.queued_frames == BATCH_FRAMES {
+            self.flush_batch();
+            self.drain_ready(MAX_DECODE_STEPS_PER_FRAME, sink)?;
+        }
         Ok(())
     }
 
     fn cancel(&mut self) -> Result<(), AsrError> {
+        self.queued_frames = 0;
         self.recognizer.reset(&self.stream);
         self.clear_hypothesis();
         Ok(())
     }
 
     fn finish(&mut self, sink: &mut UpdateSink<'_>) -> Result<(), AsrError> {
-        // Add trailing silence in fixed-size slices; no temporary Vec allocation.
-        self.pcm_f32.0.fill(0.0);
-        for _ in 0..TAIL_PADDING_FRAMES {
-            self.stream
-                .accept_waveform(self.sample_rate_hz as i32, &self.pcm_f32.0);
-            self.drain_ready(MAX_DECODE_STEPS_PER_FRAME, sink)?;
-        }
+        self.flush_batch();
+        self.stream
+            .accept_waveform(self.sample_rate_hz as i32, &self.silence_tail.0);
+        self.drain_ready(MAX_FINISH_DECODE_STEPS, sink)?;
 
         self.stream.input_finished();
         self.drain_ready(MAX_FINISH_DECODE_STEPS, sink)?;
@@ -348,6 +478,168 @@ impl AsrBackend for SherpaOnlineTransducer {
         self.emit_current(TranscriptKind::Final, sink)?;
         self.recognizer.reset(&self.stream);
         self.clear_hypothesis();
+        Ok(())
+    }
+}
+
+#[cfg(feature = "asr-sherpa-onnx")]
+enum OfflineModelKind {
+    NemoCtc {
+        model: PathBuf,
+        tokens: PathBuf,
+        provider: String,
+        num_threads: i32,
+    },
+    Dolphin {
+        model: PathBuf,
+        tokens: PathBuf,
+        provider: String,
+        num_threads: i32,
+    },
+}
+
+#[cfg(feature = "asr-sherpa-onnx")]
+struct SherpaOfflineCtc {
+    kind: OfflineModelKind,
+    sample_rate_hz: u32,
+    max_samples: usize,
+    samples: Vec<f32>,
+}
+
+#[cfg(feature = "asr-sherpa-onnx")]
+impl SherpaOfflineCtc {
+    fn create_nemo_ctc(config: SherpaOfflineNemoCtcConfig) -> Result<Self, AsrError> {
+        config.validate()?;
+        Ok(Self {
+            kind: OfflineModelKind::NemoCtc {
+                model: config.model,
+                tokens: config.tokens,
+                provider: config.provider,
+                num_threads: config.num_threads,
+            },
+            sample_rate_hz: ASR_SAMPLE_RATE_HZ,
+            max_samples: config.max_utterance_samples,
+            samples: Vec::with_capacity(
+                config
+                    .max_utterance_samples
+                    .min((ASR_SAMPLE_RATE_HZ as usize) * 5),
+            ),
+        })
+    }
+
+    fn create_dolphin(config: SherpaOfflineDolphinConfig) -> Result<Self, AsrError> {
+        config.validate()?;
+        Ok(Self {
+            kind: OfflineModelKind::Dolphin {
+                model: config.model,
+                tokens: config.tokens,
+                provider: config.provider,
+                num_threads: config.num_threads,
+            },
+            sample_rate_hz: ASR_SAMPLE_RATE_HZ,
+            max_samples: config.max_utterance_samples,
+            samples: Vec::with_capacity(
+                config
+                    .max_utterance_samples
+                    .min((ASR_SAMPLE_RATE_HZ as usize) * 5),
+            ),
+        })
+    }
+
+    fn build_recognizer(&self) -> Result<sherpa_onnx::OfflineRecognizer, AsrError> {
+        let mut cfg = sherpa_onnx::OfflineRecognizerConfig::default();
+        match &self.kind {
+            OfflineModelKind::NemoCtc {
+                model,
+                tokens,
+                provider,
+                num_threads,
+            } => {
+                cfg.model_config.nemo_ctc.model = Some(model.to_string_lossy().into_owned());
+                cfg.model_config.tokens = Some(tokens.to_string_lossy().into_owned());
+                cfg.model_config.provider = Some(provider.clone());
+                cfg.model_config.num_threads = *num_threads;
+            }
+            OfflineModelKind::Dolphin {
+                model,
+                tokens,
+                provider,
+                num_threads,
+            } => {
+                // Verify exact `dolphin` field names against your `sherpa_onnx` crate version.
+                cfg.model_config.dolphin.model = Some(model.to_string_lossy().into_owned());
+                cfg.model_config.tokens = Some(tokens.to_string_lossy().into_owned());
+                cfg.model_config.provider = Some(provider.clone());
+                cfg.model_config.num_threads = *num_threads;
+            }
+        }
+
+        sherpa_onnx::OfflineRecognizer::create(&cfg).ok_or(AsrError::BackendCreateFailed)
+    }
+}
+
+#[cfg(feature = "asr-sherpa-onnx")]
+impl AsrBackend for SherpaOfflineCtc {
+    fn push_audio(
+        &mut self,
+        pcm16: &[i16],
+        sample_rate_hz: u32,
+        _sink: &mut UpdateSink<'_>,
+    ) -> Result<(), AsrError> {
+        if sample_rate_hz != self.sample_rate_hz {
+            return Err(AsrError::UnsupportedSampleRate {
+                expected: self.sample_rate_hz,
+                actual: sample_rate_hz,
+            });
+        }
+        if pcm16.len() != ASR_FRAME_SAMPLES {
+            return Err(AsrError::InvalidFrameLength {
+                expected: ASR_FRAME_SAMPLES,
+                actual: pcm16.len(),
+            });
+        }
+        if self.samples.len().saturating_add(pcm16.len()) > self.max_samples {
+            return Err(AsrError::MemoryBudgetExceeded {
+                estimated: (self.samples.len() + pcm16.len()) * std::mem::size_of::<f32>(),
+                budget: self.max_samples * std::mem::size_of::<f32>(),
+            });
+        }
+
+        self.samples.extend(
+            pcm16
+                .iter()
+                .copied()
+                .map(|sample| f32::from(sample) / 32_768.0),
+        );
+        Ok(())
+    }
+
+    fn cancel(&mut self) -> Result<(), AsrError> {
+        self.samples.clear();
+        Ok(())
+    }
+
+    fn finish(&mut self, sink: &mut UpdateSink<'_>) -> Result<(), AsrError> {
+        if self.samples.is_empty() {
+            return Ok(());
+        }
+
+        let recognizer = self.build_recognizer()?;
+        let stream = recognizer.create_stream();
+        stream.accept_waveform(self.sample_rate_hz as i32, &self.samples);
+        recognizer.decode(&stream);
+
+        if let Some(result) = stream.get_result() {
+            let text = result.text.trim();
+            if !text.is_empty() {
+                sink(BackendTranscript {
+                    text,
+                    kind: TranscriptKind::Final,
+                })?;
+            }
+        }
+
+        self.samples.clear();
         Ok(())
     }
 }

@@ -1,4 +1,4 @@
-//! Deterministic, bounded intent classification for FinTally Voice.
+//! Deterministic, bounded intent classification for Kinetib Voice.
 //!
 //! This is a conservative rule engine, not an execution engine. It never performs
 //! transactions, writes budgets, or calls a financial API. A caller must honor
@@ -10,8 +10,7 @@
 //! - Classification uses fixed-size score/slot arrays and does not allocate.
 //! - Extracted values are byte spans into the original UTF-8 text. No amount,
 //!   payee, date, currency, or negation text is normalized or rewritten.
-//! - This is a service/control-path function, not an audio callback. The 100 KiB
-//!   DSP working-set budget is owned by the engine/runtime, not by this module.
+//! - This is a service/control-path function, not an audio callback.
 
 use super::rules::RULES;
 use super::slots::{extract_slots, missing_for};
@@ -26,11 +25,12 @@ pub const MIN_CONFIDENCE: f32 = 0.80;
 
 /// A winner must exceed the next distinct intent by at least this many points.
 const MIN_SCORE_MARGIN: u8 = 12;
-const INTENT_COUNT: usize = 8;
+const INTENT_COUNT: usize = 15;
 const MAX_MISSING_SLOTS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntentKind {
+    // Core personal & transactional intents (indices 0..8)
     RecordExpense,
     RecordIncome,
     TransferMoney,
@@ -39,6 +39,16 @@ pub enum IntentKind {
     CheckBalance,
     ListTransactions,
     CalculateEmi,
+    // CA / Accountant intents (indices 8..11)
+    ReconcileLedger,
+    TaxAndGstReview,
+    AuditCompliance,
+    // Financial Consultant intents (indices 11..13)
+    ForecastAndRunway,
+    PortfolioAndAllocation,
+    // Executive CEO / CFO / CTO intents (indices 13..15)
+    UnitEconomicsAndMargin,
+    InfraAndVendorSpend,
     Unknown,
 }
 
@@ -53,6 +63,13 @@ impl IntentKind {
             Self::CheckBalance => Some(5),
             Self::ListTransactions => Some(6),
             Self::CalculateEmi => Some(7),
+            Self::ReconcileLedger => Some(8),
+            Self::TaxAndGstReview => Some(9),
+            Self::AuditCompliance => Some(10),
+            Self::ForecastAndRunway => Some(11),
+            Self::PortfolioAndAllocation => Some(12),
+            Self::UnitEconomicsAndMargin => Some(13),
+            Self::InfraAndVendorSpend => Some(14),
             Self::Unknown => None,
         }
     }
@@ -73,7 +90,7 @@ impl IntentKind {
 /// not permission to execute a transaction without the user's confirmation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntentDecision {
-    /// A sufficiently clear read-only query or EMI calculation.
+    /// A sufficiently clear read-only query, analysis, or EMI calculation.
     ReadOnly,
     /// A complete, high-confidence mutation that must be reviewed and confirmed.
     NeedsConfirmation,
@@ -148,11 +165,11 @@ pub struct ExtractedSlots {
     /// Explicit source account on a transfer; the caller must otherwise resolve the
     /// selected/default account and show it on the confirmation screen.
     pub source_account: Option<TextSpan>,
-    /// Expense/budget category, when expressed explicitly.
+    /// Expense/budget/analysis category, when expressed explicitly.
     pub category: Option<TextSpan>,
     /// Explicit relative date or ISO-8601 calendar date, preserved verbatim.
     pub date: Option<TextSpan>,
-    /// Explicit budget/query period such as `this month` or `monthly`.
+    /// Explicit budget/query/review period such as `this month` or `Q4`.
     pub period: Option<TextSpan>,
     /// Explicit interest rate, including its percent marker where present.
     pub interest_rate: Option<TextSpan>,
@@ -356,6 +373,13 @@ fn kind_from_index(index: usize) -> IntentKind {
         5 => IntentKind::CheckBalance,
         6 => IntentKind::ListTransactions,
         7 => IntentKind::CalculateEmi,
+        8 => IntentKind::ReconcileLedger,
+        9 => IntentKind::TaxAndGstReview,
+        10 => IntentKind::AuditCompliance,
+        11 => IntentKind::ForecastAndRunway,
+        12 => IntentKind::PortfolioAndAllocation,
+        13 => IntentKind::UnitEconomicsAndMargin,
+        14 => IntentKind::InfraAndVendorSpend,
         _ => IntentKind::Unknown,
     }
 }

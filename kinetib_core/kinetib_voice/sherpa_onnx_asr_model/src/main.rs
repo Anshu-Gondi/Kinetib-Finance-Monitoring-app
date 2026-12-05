@@ -13,17 +13,24 @@ struct ResolvedTransducerFiles {
     tokens: PathBuf,
 }
 
+#[derive(Debug)]
+struct ResolvedOfflineFiles {
+    model_dir: PathBuf,
+    model: PathBuf,
+    tokens: PathBuf,
+}
+
 fn model_root_dir() -> PathBuf {
     // Points to `kinetib_voice/sherpa_onnx_asr_model` when compiled from there.
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn download_archive(url: &str, archive_path: &Path) -> Result<()> {
-    println!("Downloading {url} -> {}", archive_path.display());
+fn download_file(url: &str, out_path: &Path) -> Result<()> {
+    println!("Downloading {url} -> {}", out_path.display());
 
     let curl_status = Command::new("curl")
         .args(["-fSL", "--progress-bar", "-o"])
-        .arg(archive_path)
+        .arg(out_path)
         .arg(url)
         .status();
 
@@ -39,7 +46,7 @@ fn download_archive(url: &str, archive_path: &Path) -> Result<()> {
 
     let wget_status = Command::new("wget")
         .args(["-q", "--show-progress", "-O"])
-        .arg(archive_path)
+        .arg(out_path)
         .arg(url)
         .status()
         .context("failed to run both curl and wget")?;
@@ -52,7 +59,11 @@ fn download_archive(url: &str, archive_path: &Path) -> Result<()> {
 }
 
 fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<()> {
-    println!("Extracting {} into {}", archive_path.display(), dest_dir.display());
+    println!(
+        "Extracting {} into {}",
+        archive_path.display(),
+        dest_dir.display()
+    );
     let status = Command::new("tar")
         .args(["-xvf"])
         .arg(archive_path)
@@ -60,7 +71,10 @@ fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<()> {
         .arg(dest_dir)
         .status()
         .context("failed to run tar")?;
-    ensure!(status.success(), "tar extraction failed with status {status}");
+    ensure!(
+        status.success(),
+        "tar extraction failed with status {status}"
+    );
     Ok(())
 }
 
@@ -132,32 +146,136 @@ fn resolve_transducer_files(search_root: &Path) -> Result<ResolvedTransducerFile
     })
 }
 
+fn resolve_offline_files(search_root: &Path) -> Result<ResolvedOfflineFiles> {
+    let tokens = find_file_recursive(search_root, &|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n == "tokens.txt" || n.ends_with("-tokens.txt"))
+            .unwrap_or(false)
+    })?
+    .context("tokens file (*tokens.txt) not found")?;
+
+    let model_dir = tokens
+        .parent()
+        .context("tokens file has no parent directory")?
+        .to_path_buf();
+
+    let model = find_file_recursive(&model_dir, &|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.ends_with(".onnx"))
+            .unwrap_or(false)
+    })?
+    .context("*.onnx model file not found")?;
+
+    Ok(ResolvedOfflineFiles {
+        model_dir,
+        model,
+        tokens,
+    })
+}
+
+fn file_name_from_url(url: &str) -> Result<String> {
+    let clean = url.split('?').next().unwrap_or(url);
+    let name = clean
+        .split('/')
+        .next_back()
+        .filter(|s| !s.is_empty())
+        .context("could not determine file name from URL")?;
+    Ok(name.to_owned())
+}
+
+fn run_offline_helper(kind: &str, args: &[String]) -> Result<()> {
+    // Usage:
+    //   sherpa_onnx_asr_model <nemo-ctc|dolphin> <model_url> <tokens_url> [--keep-archive]
+    //   sherpa_onnx_asr_model <nemo-ctc|dolphin> <archive_url.tar.bz2> [--keep-archive]
+    ensure!(
+        args.len() >= 2,
+        "usage:\n  sherpa_onnx_asr_model {kind} <model_url> <tokens_url> [--keep-archive]\n  sherpa_onnx_asr_model {kind} <archive_url.tar.bz2> [--keep-archive]"
+    );
+
+    let keep_archive = args.iter().any(|a| a == "--keep-archive");
+    let dest_dir = model_root_dir().join(kind);
+    fs::create_dir_all(&dest_dir)?;
+
+    let first_url = &args[0];
+    let has_second_url = args.get(1).is_some_and(|a| !a.starts_with("--"));
+
+    if has_second_url {
+        let tokens_url = &args[1];
+        let model_name = file_name_from_url(first_url)?;
+        let tokens_name = file_name_from_url(tokens_url)?;
+
+        let model_path = dest_dir.join(model_name);
+        let tokens_path = dest_dir.join(tokens_name);
+
+        download_file(first_url, &model_path)?;
+        download_file(tokens_url, &tokens_path)?;
+
+        println!("\nOffline ({kind}) model ready in: {}", dest_dir.display());
+        println!("  model:  {}", model_path.display());
+        println!("  tokens: {}", tokens_path.display());
+        println!("\nRun live_voice_e2e with:");
+        println!(
+            "cargo run --release -p kinetib_voice --example live_voice_e2e --features asr-sherpa-onnx -- \\\n  mic hi 128 {kind} {} {}",
+            model_path.display(),
+            tokens_path.display()
+        );
+    } else {
+        let archive_name = file_name_from_url(first_url)?;
+        let archive_path = dest_dir.join(archive_name);
+
+        download_file(first_url, &archive_path)?;
+        extract_archive(&archive_path, &dest_dir)?;
+
+        if !keep_archive && archive_path.exists() {
+            let _ = fs::remove_file(&archive_path);
+        }
+
+        let resolved = resolve_offline_files(&dest_dir)?;
+        println!(
+            "\nOffline ({kind}) model ready in: {}",
+            resolved.model_dir.display()
+        );
+        println!("  model:  {}", resolved.model.display());
+        println!("  tokens: {}", resolved.tokens.display());
+        println!("\nRun live_voice_e2e with:");
+        println!(
+            "cargo run --release -p kinetib_voice --example live_voice_e2e --features asr-sherpa-onnx -- \\\n  mic hi 128 {kind} {} {}",
+            resolved.model.display(),
+            resolved.tokens.display()
+        );
+    }
+
+    Ok(())
+}
+
 fn main() -> Result<()> {
     // Usage:
-    //   cargo run --manifest-path sherpa_onnx_asr_model/Cargo.toml -- <model_archive_url> [--keep-archive]
+    //   sherpa_onnx_asr_model <transducer_tar_bz2_url> [--keep-archive]
+    //   sherpa_onnx_asr_model <nemo-ctc|dolphin> <model_url> <tokens_url> [--keep-archive]
+    //   sherpa_onnx_asr_model <nemo-ctc|dolphin> <archive_url.tar.bz2> [--keep-archive]
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() {
         bail!(
-            "usage: sherpa_onnx_asr_model <model_tar_bz2_url> [--keep-archive]\n\
-             Example URL from sherpa-onnx streaming zipformer releases:\n\
-             https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2"
+            "usage:\n  sherpa_onnx_asr_model <model_tar_bz2_url> [--keep-archive]\n  sherpa_onnx_asr_model <nemo-ctc|dolphin> <model_url> <tokens_url> [--keep-archive]\n  sherpa_onnx_asr_model <nemo-ctc|dolphin> <archive_url.tar.bz2> [--keep-archive]"
         );
+    }
+
+    match args[0].as_str() {
+        "nemo-ctc" | "dolphin" => return run_offline_helper(&args[0], &args[1..]),
+        _ => {}
     }
 
     let url = &args[0];
     let keep_archive = args.iter().any(|a| a == "--keep-archive");
-
-    let file_name = url
-        .split('/')
-        .next_back()
-        .filter(|s| !s.is_empty())
-        .context("could not determine archive file name from URL")?;
+    let file_name = file_name_from_url(url)?;
 
     let dest_dir = model_root_dir();
     fs::create_dir_all(&dest_dir)?;
-    let archive_path = dest_dir.join(file_name);
+    let archive_path = dest_dir.join(&file_name);
 
-    download_archive(url, &archive_path)?;
+    download_file(url, &archive_path)?;
     extract_archive(&archive_path, &dest_dir)?;
 
     if !keep_archive && archive_path.exists() {

@@ -52,7 +52,11 @@ fn download_archive(url: &str, archive_path: &Path) -> Result<()> {
 }
 
 fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<()> {
-    println!("Extracting {} into {}", archive_path.display(), dest_dir.display());
+    println!(
+        "Extracting {} into {}",
+        archive_path.display(),
+        dest_dir.display()
+    );
     let status = Command::new("tar")
         .args(["-xvf"])
         .arg(archive_path)
@@ -60,7 +64,10 @@ fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<()> {
         .arg(dest_dir)
         .status()
         .context("failed to run tar")?;
-    ensure!(status.success(), "tar extraction failed with status {status}");
+    ensure!(
+        status.success(),
+        "tar extraction failed with status {status}"
+    );
     Ok(())
 }
 
